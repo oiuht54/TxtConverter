@@ -35,6 +35,7 @@ internal static class HelpText {
         int width = entries.Max(e => e.Usage.Length);
         foreach (var entry in entries)
             log.Line("  " + entry.Usage.PadRight(width) + "  " + entry.Summary);
+
         log.Line("");
         log.Section("Global options:");
         WriteOptions(GlobalOptions.All, log);
@@ -42,7 +43,6 @@ internal static class HelpText {
         log.Section("Examples:");
         log.Line("  TxtConverter.exe convert \"C:\\Projects\\MyGame\" --preset \"Godot Engine\"");
         log.Line("  TxtConverter.exe scan . --stats");
-        log.Line("  TxtConverter.exe ai select . --task \"player movement\" --save selection.txt");
         log.Line("  TxtConverter.exe convert . --include \"src/**\" --compression maximum --dry-run");
         log.Line("  TxtConverter.exe test          " + "verify this installation");
         log.Line("");

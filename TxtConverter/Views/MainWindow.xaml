@@ -11,11 +11,9 @@
         AllowDrop="True" Drop="Window_Drop"
         Loaded="Window_Loaded"
         Background="{StaticResource Brush_WindowBg}">
-
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="40" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
-
     <Border BorderBrush="#333333" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions>
@@ -23,7 +21,6 @@
                 <RowDefinition Height="*"/>    <!-- Content -->
                 <RowDefinition Height="Auto"/> <!-- Status -->
             </Grid.RowDefinitions>
-
             <!-- 1. Header -->
             <Grid Grid.Row="0" Background="{StaticResource Brush_WindowBg}" MouseDown="TitleBar_MouseDown" Height="40">
                 <Grid.ColumnDefinitions>
@@ -39,19 +36,16 @@
                     <Button Content="X" Click="Close_Click" Style="{StaticResource CloseButton}"/>
                 </StackPanel>
             </Grid>
-
             <!-- 2. Main Content -->
             <Grid Grid.Row="1" Margin="15,5,15,15">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/> <!-- Config Card -->
                     <RowDefinition Height="*"/>    <!-- Log Card -->
                 </Grid.RowDefinitions>
-
                 <!-- CARD 1: CONFIGURATION -->
                 <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,15" Grid.IsSharedSizeScope="True">
                     <StackPanel>
                         <TextBlock Text="Configuration" FontSize="18" FontWeight="Bold" Foreground="White" Margin="0,0,0,15"/>
-
                         <!-- Source Folder -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -63,7 +57,6 @@
                             <TextBox x:Name="SourceDirBox" Grid.Column="1" IsReadOnly="True" Margin="0,0,8,0" Cursor="Arrow"/>
                             <Button x:Name="SelectSourceBtn" Grid.Column="2" Content="{DynamicResource ui_choose_btn}" Click="SelectSource_Click" MinWidth="80"/>
                         </Grid>
-
                         <!-- Preset Row -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -79,7 +72,6 @@
                                 <Button x:Name="DeletePresetBtn" Content="❌" Click="DeletePreset_Click" ToolTip="{DynamicResource ui_delete_preset_tooltip}" Width="32" Height="34" Padding="0"/>
                             </StackPanel>
                         </Grid>
-
                         <!-- Extensions -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -89,7 +81,6 @@
                             <TextBlock Text="{DynamicResource ui_extensions}" Style="{StaticResource FieldLabel}"/>
                             <TextBox x:Name="ExtensionsBox" Grid.Column="1" Tag="{DynamicResource ui_extensions_prompt}" ToolTip="{DynamicResource ui_extensions_prompt}"/>
                         </Grid>
-
                         <!-- Ignored & Rescan -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -101,7 +92,6 @@
                             <TextBox x:Name="IgnoredBox" Grid.Column="1" Margin="0,0,8,0" Tag="{DynamicResource ui_ignored_prompt}" ToolTip="{DynamicResource ui_ignored_prompt}"/>
                             <Button x:Name="RescanBtn" Grid.Column="2" Content="{DynamicResource ui_rescan_btn}" Click="Rescan_Click" IsEnabled="False" MinWidth="80"/>
                         </Grid>
-
                         <!-- Exclusions (Stubs) -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -111,41 +101,23 @@
                             <TextBlock Text="{DynamicResource ui_exclusions}" Style="{StaticResource FieldLabel}"/>
                             <TextBox x:Name="ExclusionsBox" Grid.Column="1" Tag="{DynamicResource ui_exclusions_prompt}" ToolTip="{DynamicResource ui_exclusions_prompt}"/>
                         </Grid>
-
                         <Separator Background="#333333" Margin="0,5,0,15"/>
-
                         <!-- ACTION AREA -->
                         <Grid Margin="0,5,0,0">
-                            <!-- Adaptive Grid for Buttons -->
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" x:Name="ColAiSelect"/>
-                                <ColumnDefinition Width="15" x:Name="ColAiSpacer"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="15"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-
-                            <!-- AI Select Button -->
-                            <Button x:Name="AiSelectBtn" Grid.Column="0" Click="AiSelect_Click" IsEnabled="False" Height="38" Background="#2D2D30" BorderBrush="#007ACC" Foreground="#0090F0" FontWeight="SemiBold">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Path Data="M19,9l1.25-2.75L23,5l-2.75-1.25L19,1l-1.25,2.75L15,5l2.75,1.25L19,9z M11.5,9.5L9,4L6.5,9.5L1,12l5.5,2.5L9,20l2.5-5.5L17,12L11.5,9.5z" Fill="#0090F0" Width="18" Height="18" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{DynamicResource ui_ai_select_btn}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-
                             <!-- Conversion Settings Modal Trigger -->
-                            <Button x:Name="ConversionSettingsBtn" Grid.Column="2" Content="{DynamicResource ui_conversion_settings_btn}" Click="ConversionSettings_Click" IsEnabled="False" Height="38" Background="#2D2D30" BorderBrush="#555" Foreground="White" FontWeight="SemiBold"/>
-
+                            <Button x:Name="ConversionSettingsBtn" Grid.Column="0" Content="{DynamicResource ui_conversion_settings_btn}" Click="ConversionSettings_Click" IsEnabled="False" Height="38" Background="#2D2D30" BorderBrush="#555" Foreground="White" FontWeight="SemiBold"/>
                             <!-- Manual Select Button -->
-                            <Button x:Name="SelectFilesBtn" Grid.Column="4" Content="{DynamicResource ui_select_files_btn}" Click="SelectFiles_Click" IsEnabled="False" Height="38"/>
+                            <Button x:Name="SelectFilesBtn" Grid.Column="2" Content="{DynamicResource ui_select_files_btn}" Click="SelectFiles_Click" IsEnabled="False" Height="38"/>
                         </Grid>
-
                         <!-- Big Convert Button -->
                         <Button x:Name="ConvertBtn" Content="{DynamicResource ui_convert_btn}" Style="{StaticResource AccentButton}" Click="Convert_Click" IsEnabled="False" Margin="0,15,0,0"/>
-
                     </StackPanel>
                 </Border>
-
                 <!-- CARD 2: LOG -->
                 <Border Grid.Row="1" Style="{StaticResource CardBorder}">
                     <Grid>
@@ -157,9 +129,7 @@
                         <TextBox x:Name="LogBox" Grid.Row="1" IsReadOnly="True" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" Background="#151515" BorderThickness="0" Padding="5"/>
                     </Grid>
                 </Border>
-
             </Grid>
-
             <!-- 4. Status Bar -->
             <Grid Grid.Row="2" Background="#202020" Height="30">
                 <Grid.ColumnDefinitions>

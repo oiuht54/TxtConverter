@@ -12,7 +12,7 @@ TxtConverter.exe gui             -> graphical interface (explicit)
 
 The CLI is built from the same project and shipped in the same file as the GUI, so there is nothing extra
 to download, install or keep in sync. The whole conversion pipeline (presets, compression, structure maps,
-merged files, custom presets, AI Smart Select, settings, update checks) is available from
+merged files, custom presets, settings, update checks) is available from
 the command line, and both front ends share the same `settings.json`. A few interactions are intentionally
 GUI-only; see [Intentional CLI differences](#intentional-cli-differences).
 
@@ -29,7 +29,6 @@ GUI-only; see [Intentional CLI differences](#intentional-cli-differences).
 - [`detect`](#detect)
 - [`presets`](#presets)
 - [`config`](#config)
-- [`ai`](#ai)
 - [`update`](#update)
 - [`test`](#test)
 - [Recipes](#recipes)
@@ -64,8 +63,7 @@ The result is always written to `<project>/_ConvertedToTxt` unless `--output` sa
 | `scan [path]` | List (and count) the files a conversion would pick up |
 | `detect [path]` | Show the preset the auto detection selects |
 | `presets <list\|show\|save\|delete>` | Manage built-in and custom presets |
-| `config <list\|get\|set\|reset\|path>` | Read/write the settings shared with the GUI |
-| `ai <select\|models\|test>` | AI Smart Select plus provider checks |
+| `config <list\|get\|set\|path>` | Read/write the settings shared with the GUI |
 | `update check [--open]` | Check GitHub for a newer release, optionally opening the release page |
 | `test` | Self test: verifies the CLI and the whole conversion pipeline |
 | `gui` | Start the graphical interface explicitly |
@@ -125,7 +123,6 @@ TxtConverter.exe convert "C:\Projects\MyGame" --no-pause
 | `2` | Invalid command line (unknown option, bad value, aborted confirmation) |
 | `3` | Nothing to convert (the scan matched no files) |
 | `4` | Preset, settings key, list file or directory not found |
-| `5` | AI provider / network / API error |
 
 ```bat
 TxtConverter.exe convert MyGame --quiet
@@ -174,8 +171,7 @@ Files that are not selected are still listed in the report, but only as stubs, e
 2. reset to empty or full with `--select none` / `--select all`,
 3. remove the files listed in `--exclude-file`,
 4. add the files matched by `--include` globs,
-5. add the files listed in `--include-file`,
-6. if `--ai-task` is given, the AI selection replaces the whole set.
+5. add the files listed in `--include-file`.
 
 Glob syntax: `*` = any character except `/`, `**` = anything including `/`, `?` = single character.
 A pattern without `/` (`*.cs`) matches the file name at any depth, a pattern with `/` (`src/**`) is
@@ -193,10 +189,6 @@ List files contain one entry per line, `#` starts a comment, and entries may be 
 | `--merged` / `--no-merged` | Generate the single merged source file |
 | `-o, --output <dir>` | Output directory (default: `<project>/_ConvertedToTxt`), relative paths are resolved against the project |
 | `--dry-run` | Print what would be converted and where, write nothing |
-| `--ai-task <text>` | Let the AI pick the relevant files before converting |
-| `--ai-model <name>` | Override the AI model for this run |
-| `--ai-budget <tokens>` | Override the AI thinking budget (Gemini only) |
-| `--ai-system-prompt <file>` | Read the AI system prompt from a file |
 
 ### Compression modes
 
@@ -206,16 +198,13 @@ List files contain one entry per line, `#` starts a comment, and entries may be 
 | `smart` | Removes excessive empty lines, normalizes line endings — safe for any project |
 | `maximum` | Removes comments and formatting, flattens indentation and applies engine specific optimizers (Godot `@Repeated(n)` + type aliases, Unity YAML, C# compaction) |
 
-**Three ways to select the mode**, from the most specific to the most general:
+**Two ways to select the mode**, from the most specific to the most general:
 
 ```bat
 REM 1. per run (highest priority)
 TxtConverter.exe convert MyGame --compression maximum
 
-REM 2. for the context packed for the AI
-TxtConverter.exe ai select MyGame --task "..." --compression smart
-
-REM 3. stored default - shared with the GUI Conversion Settings dialog
+REM 2. stored default - shared with the GUI Conversion Settings dialog
 TxtConverter.exe config set compression maximum
 TxtConverter.exe config get compression
 ```
@@ -256,15 +245,10 @@ All project and selection options of `convert` are supported, plus:
 |---|---|
 | `--stats` | Print a summary grouped by extension |
 | `--limit <n>` | Print at most `n` paths |
-| `--ai-task <text>` | Preview the file set AI Smart Select would choose |
-| `--ai-model <name>` | Override the AI model for this preview |
-| `--ai-budget <tokens>` | Override the AI thinking budget (Gemini only) |
-| `--ai-system-prompt <file>` | Read the AI system prompt from a file |
 
 ```bat
 TxtConverter.exe scan . --stats
 TxtConverter.exe scan . --select none --include "**/*.gd" --quiet
-TxtConverter.exe scan . --ai-task "fix player movement"
 ```
 
 ---
@@ -311,7 +295,7 @@ TxtConverter.exe presets delete "My Godot" --yes
 ## `config`
 
 ```
-TxtConverter.exe config <list|get|set|reset|path> [key] [value]
+TxtConverter.exe config <list|get|set|path> [key] [value]
 ```
 
 The CLI and the GUI share `%LOCALAPPDATA%\oiuht54\TxtConverter\settings.json`, so a change made here is
@@ -319,94 +303,26 @@ visible in the interface immediately.
 
 | Action | Description |
 |---|---|
-| `list` | Print every setting (API keys are masked) |
+| `list` | Print every setting |
 | `get <key>` | Print one setting |
 | `set <key> <value>` | Change one setting and save it |
-| `reset <key>` | Restore a setting to its factory default (currently `ai.system-prompt`) |
 | `path` | Print the settings file location |
 
 Keys are grouped in `config list`:
 
 | Group | Keys |
 |---|---|
-| General | `language`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset`, `ai.enabled`, `ai.provider`, `ai.system-prompt` |
+| General | `language`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset` |
 | Conversion settings | `compression` (`none`/`smart`/`maximum`), `generate-structure`, `compact-mode`, `generate-merged` |
-| AI: Google Gemini | `ai.api-key`, `ai.model`, `ai.thinking-enabled`, `ai.thinking-budget` |
-| AI: NVIDIA NIM | `nvidia.api-key`, `nvidia.model`, `nvidia.max-tokens`, `nvidia.temperature`, `nvidia.top-p`, `nvidia.reasoning-enabled` |
-| AI: OpenAI compatible | `custom.endpoint`, `custom.api-key`, `custom.model`, `custom.max-tokens`, `custom.temperature`, `custom.top-p` |
 
 The **Conversion settings** group is the CLI equivalent of the GUI "Conversion Settings" dialog: change a
 value once and both front ends use it.
 
 ```bat
-TxtConverter.exe config set ai.provider GoogleGemini
-TxtConverter.exe config set ai.api-key "AIza..."
 TxtConverter.exe config set global-ignored-folders "bin, obj, .git, venv"
 TxtConverter.exe config set compression maximum
 TxtConverter.exe config set language ru
-TxtConverter.exe config reset ai.system-prompt
 ```
-
-`config reset ai.system-prompt` is the CLI twin of the **Reset** button in the AI window: it restores the
-factory prompt and prints it. Only `ai.system-prompt` can be reset; other keys are changed with `set`.
-
----
-
-## `ai`
-
-```
-TxtConverter.exe ai <select|models|test> [path] [options]
-```
-
-### `ai select`
-
-Describes a task, packs the project context and lets the configured provider pick the relevant files.
-
-| Option | Description |
-|---|---|
-| `--task <text>` | **Required.** What the code should do |
-| `--provider <gemini\|nvidia\|openai>` | Provider override for this call |
-| `--api-key <key>` | API key override for this call |
-| `--endpoint <url>` | Endpoint override (OpenAI compatible provider only) |
-| `--model <name>` | Model override for this call |
-| `--budget <tokens>` | Thinking token budget (Gemini only) |
-| `-c, --compression <none\|smart\|maximum>` | Compression mode used to pack the project context |
-| `--system-prompt <file>` | Read the system prompt from a file instead of the saved one |
-| `--save <file>` | Write the selection as a reusable path list |
-| `--debug` | Print the request JSON and raw API response JSON (stderr), or include them in `--json` output |
-| `-p, --preset`, `--ext`, `--ignore`, `--exclude` | Same project options as `convert` |
-
-Every override applies to **this call only** and never changes the saved settings. Precedence is always:
-command line option, then the stored value for the selected provider, then the built-in default.
-`--budget` and `--endpoint` are rejected with a usage error when they do not apply to the selected provider.
-
-```bat
-TxtConverter.exe ai select "C:\Projects\MyGame" --task "fix the player movement and collisions" --save selection.txt
-TxtConverter.exe convert "C:\Projects\MyGame" --select none --include-file selection.txt
-
-REM One-off provider/model override without touching settings.json
-TxtConverter.exe ai select . --task "add multiplayer" --provider nvidia --api-key "nvapi-..." --model "meta/llama-3.1-70b-instruct"
-
-REM Inspect the same request/response payloads the GUI debug tabs show
-TxtConverter.exe ai select . --task "add multiplayer" --debug
-TxtConverter.exe ai select . --task "add multiplayer" --debug --json
-```
-
-With `--debug --json` the single JSON document additionally contains `request`, `response` (the model's
-text answer) and `rawResponse`. API keys are masked in the request debug text.
-
-### `ai models` / `ai test`
-
-```bat
-TxtConverter.exe ai models
-TxtConverter.exe ai test --model gemini-2.5-flash
-TxtConverter.exe ai models --provider openai --endpoint http://localhost:11434/v1
-```
-
-Both accept `--provider <gemini|nvidia|openai>`, `--api-key`, `--endpoint`, `--model` to override the
-stored configuration for a single call. `--endpoint` applies to the OpenAI compatible provider only.
-Options that belong to `select` (`--task`, `--save`, `--compression`, `--system-prompt`, `--budget`,
-`--debug`) are rejected for these actions. `ai test` sends a tiny "Hi" request and prints the answer.
 
 ---
 
@@ -451,13 +367,11 @@ runs the **production code** against it, then checks the results:
 | `compression` | None/Smart/Maximum levels, including the Godot `@Repeated(n)` scene optimizer |
 | `compression-mode` | Selecting a mode really changes the report (`none` vs `maximum` size and format) |
 | `glob-matching` | `--include` patterns (`*.gd`, `scripts/**`, `**/*.tscn`, `vendor/`) |
-| `ai-path-matching` | AI suggested paths are resolved to real project files |
-| `ai-options` | AI overrides (`--model`, `--budget`, `--system-prompt`, provider, key) and the `convert` aliases are resolved; select-only flags are rejected for `models`/`test` |
 | `exclusions` | Preset exclusions, `--exclude` and global exclusions are merged (never replaced) |
 | `presets-show` | `presets show <unknown>` returns exit code 4 |
-| `config-reset-prompt` | `config reset ai.system-prompt` returns the factory prompt |
-| `debug-output` | `--debug` JSON contains `request`/`rawResponse`, the normal output does not |
 | `update-options` | `update check --open` is accepted |
+| `no-ai-feature` | Verifies `ai` command, `--ai-*` flags, `config reset`, and `ai.*` keys are rejected |
+| `legacy-settings` | Verifies old `settings.json` payloads containing legacy AI fields deserialize cleanly |
 | `convert-merged` | Structure map, full file contents and stub markers in the merged report |
 | `text-only-output` | Verifies no PDF files are generated and removed `--pdf` / `--pdf-mode` flags are rejected |
 | `update-check` | GitHub release query (only with `--online`) |
@@ -487,7 +401,7 @@ Typical output:
   [PASS] compression-mode  none 2 KB vs maximum 1 KB (Godot optimizer applied)
   [PASS] convert-merged    _SelfTest_Full_Source_code.txt (1927 B) + 8 txt files
   [SKIP] update-check      network checks disabled (use --online)
-All 18 checks passed (1 skipped).
+All 16 checks passed (1 skipped).
 ```
 
 ---
@@ -517,13 +431,6 @@ echo assets/art/**     >> keep.txt
 TxtConverter.exe convert . --select none --include-file keep.txt -c maximum
 ```
 
-### Reproducible "AI picks the files" run
-
-```bat
-TxtConverter.exe ai select . --task "add multiplayer support" --save ai-selection.txt --quiet
-TxtConverter.exe convert . --select none --include-file ai-selection.txt --quiet
-```
-
 ### Watch a folder and re-convert on every change
 
 ```bat
@@ -547,11 +454,7 @@ These GUI interactions are deliberately not ported to the command line:
 * **Prewarming files on app start** — a GUI startup optimization, not a conversion feature.
 * **GUI UI language switching** — `--language` and `config set language` control the generated
   report; CLI console messages stay English by design.
-* **Secret display** — `config list` / `config get` mask API keys; the GUI shows them in password
-  fields. This is a deliberate security choice.
 * **Window position, log panel, progress bar** — GUI presentation only.
-* **`ai.enabled=false`** — the GUI hides AI selection; the CLI only warns and still runs an explicit
-  `ai select` / `convert --ai-task` command. The explicit command is treated as the user's consent.
 * **`help` and `version`** — always print human readable text, independent of `--json`.
 
 ---
@@ -575,4 +478,4 @@ These GUI interactions are deliberately not ported to the command line:
   `Press any key to return to the command prompt...` so the result stays readable. Pass `--no-pause`,
   or redirect the output, to get an immediate return to the prompt.
 * **The GUI is unaffected**: `TxtConverter.exe` without arguments still opens the window, including the
-  drag & drop, AI Smart Select and all settings dialogs.
+  drag & drop and all settings dialogs.

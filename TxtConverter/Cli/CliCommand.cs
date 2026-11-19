@@ -12,9 +12,7 @@ internal sealed class CliContext {
     public bool Json { get; init; }
     public bool Quiet { get; init; }
     public bool Verbose { get; init; }
-    public bool Debug { get; init; }
     public bool AssumeYes { get; init; }
-
     public Services.PreferenceManager Prefs => Services.PreferenceManager.Instance;
 }
 
@@ -131,8 +129,8 @@ internal abstract class CliCommand {
     public static List<string> SplitCsv(string? csv) {
         if (string.IsNullOrWhiteSpace(csv)) return new List<string>();
         return csv.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                   .Select(p => p.Trim())
-                   .Where(p => p.Length > 0)
-                   .ToList();
+            .Select(p => p.Trim())
+            .Where(p => p.Length > 0)
+            .ToList();
     }
 }

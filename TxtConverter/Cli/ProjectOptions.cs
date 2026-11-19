@@ -57,38 +57,3 @@ internal static class ProjectOptions {
         return list;
     }
 }
-
-/// <summary>Options shared by the AI commands.</summary>
-internal static class AiOptions {
-    public static readonly OptionDef[] Common = {
-        new OptionDef {
-            Name = "provider", TakesValue = true, ValueName = "gemini|nvidia|openai",
-            Description = "Override the configured AI provider"
-        },
-        new OptionDef {
-            Name = "api-key", TakesValue = true, ValueName = "key",
-            Description = "Override the stored API key for this call"
-        },
-        new OptionDef {
-            Name = "endpoint", TakesValue = true, ValueName = "url",
-            Description = "Override the API endpoint (OpenAI compatible only)"
-        }
-    };
-
-    /// <summary>Maps a user friendly provider name onto the settings enum.</summary>
-    public static Core.Enums.AiProvider ParseProvider(string raw) {
-        return raw.ToLowerInvariant() switch {
-            "gemini" or "google" or "googlegemini" => Core.Enums.AiProvider.GoogleGemini,
-            "nvidia" or "nim" or "nvidianim" => Core.Enums.AiProvider.NvidiaNim,
-            "openai" or "custom" or "openaicompatible" => Core.Enums.AiProvider.OpenAiCompatible,
-            _ => throw CliException.Usage($"Invalid provider '{raw}'. Allowed: gemini, nvidia, openai.")
-        };
-    }
-
-    /// <summary>Config key that stores a value of the given provider, e.g. nvidia.api-key.</summary>
-    public static string KeyFor(Core.Enums.AiProvider provider, string suffix) => provider switch {
-        Core.Enums.AiProvider.NvidiaNim => "nvidia." + suffix,
-        Core.Enums.AiProvider.OpenAiCompatible => "custom." + suffix,
-        _ => "ai." + suffix
-    };
-}

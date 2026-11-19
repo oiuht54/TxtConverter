@@ -86,8 +86,6 @@ TxtConverter.exe test                                              REM verify th
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
 TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
 TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
-TxtConverter.exe ai select "C:\Projects\MyGame" --task "fix the player movement" --save selection.txt
-TxtConverter.exe ai select "C:\Projects\MyGame" --task "fix the player movement" --debug
 TxtConverter.exe update check --open
 ```
 
@@ -97,23 +95,18 @@ TxtConverter.exe update check --open
 | `scan` | List and count the files a conversion would pick up |
 | `detect` | Show the auto-detected preset |
 | `presets` | `list` / `show` / `save` / `delete` preset definitions |
-| `config` | `list` / `get` / `set` / `reset` / `path` — settings shared with the GUI |
-| `ai` | `select` / `models` / `test` — AI Smart Select and provider checks |
+| `config` | `list` / `get` / `set` / `path` — settings shared with the GUI |
 | `update` | Check GitHub for a newer release (`--open` opens the release page) |
 | `test` | Self test: builds a sample project and verifies the whole pipeline |
 
-*   **Scriptable selection:** globs (`--include "src/**"`), path lists (`--include-file`) or AI (`--ai-task`).
-*   **Per-call AI overrides:** `--provider`, `--api-key`, `--endpoint`, `--model`, `--budget` and
-    `--system-prompt` apply to one `ai select` run without changing the saved settings.
-*   **AI debug output:** `--debug` prints the request and raw API response (the same data as the GUI
-    debug tabs); with `--json` they are added to the document.
-*   **Compression mode:** per run (`--compression maximum`), for the AI context, or stored once
+*   **Scriptable selection:** globs (`--include "src/**"`), or path lists (`--include-file`).
+*   **Compression mode:** per run (`--compression maximum`) or stored once
     (`config set compression maximum`) — shared with the GUI Conversion Settings.
 *   **CI friendly:** `--json` output, progress on stderr, meaningful exit codes, `--quiet`.
 *   **Interactive console:** after a command finishes the window stays open (`Press any key to return to
     the command prompt...`); it is skipped automatically for redirected/piped output, `--json` and
     `--quiet`, and can be disabled with `--no-pause`.
-*   **Shared settings:** presets, compression level, API keys and custom presets are identical in the GUI and in the CLI.
+*   **Shared settings:** presets, compression level and custom presets are identical in the GUI and in the CLI.
 *   📖 Full documentation: [docs/CLI.md](docs/CLI.md)
 
 ---
@@ -147,7 +140,7 @@ TxtConverter.exe update check --open
 ## 🔥 Уникальная фишка: Godot Scene Optimizer
 В **TxtConverter** встроен **уникальный алгоритм сжатия**, разработанный специально для файлов **Godot Engine** (`.tscn`, `.tres`).
 
-Файлы сцен Godot обычно очень объемные и быстро "съедают" контекст нейросети. Режим сжатия **"Максимум"** применяет семантическую оптимизацию:
+Файлы сцен Godot обычно очень объемные и быстро "съедают" контекст нейросети. Режим сжатия **"Максимум"** применяет семанческую оптимизацию:
 
 1.  **Умные сокращения:** Заменяет длинные названия типов на короткие алиасы (напр. `MeshInstance3D` → `Mesh`, `CollisionShape3D` → `ColShape`).
 2.  **Сжатие векторов:** Превращает `Vector3(0, 1, 0)` в компактные массивы `[0,1,0]` без лишних пробелов.
@@ -195,8 +188,6 @@ TxtConverter.exe test                                              REM пров�
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
 TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
 TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
-TxtConverter.exe ai select "C:\Projects\MyGame" --task "починить движение игрока" --save selection.txt
-TxtConverter.exe ai select "C:\Projects\MyGame" --task "починить движение игрока" --debug
 TxtConverter.exe update check --open
 ```
 
@@ -206,20 +197,15 @@ TxtConverter.exe update check --open
 | `scan` | Показывает список файлов, которые попадут в конвертацию |
 | `detect` | Показывает автоматически определённый пресет |
 | `presets` | `list` / `show` / `save` / `delete` — работа с пресетами |
-| `config` | `list` / `get` / `set` / `reset` / `path` — настройки, общие с окном программы |
-| `ai` | `select` / `models` / `test` — ИИ-отбор файлов и проверка провайдера |
+| `config` | `list` / `get` / `set` / `path` — настройки, общие с окном программы |
 | `update` | Проверка обновлений на GitHub (`--open` открывает страницу релиза) |
 | `test` | Самопроверка: создаёт тестовый проект и проверяет весь конвейер |
 
-*   **Выбор файлов в скриптах:** маски (`--include "src/**"`), список путей (`--include-file`) или ИИ (`--ai-task`).
-*   **Разовые параметры ИИ:** `--provider`, `--api-key`, `--endpoint`, `--model`, `--budget` и
-    `--system-prompt` действуют только на один запуск `ai select` и не меняют сохранённые настройки.
-*   **Отладка ИИ:** `--debug` печатает запрос и сырой ответ API (те же данные, что во вкладках окна
-    ИИ); вместе с `--json` они добавляются в документ.
-*   **Режим сжатия:** на каждый запуск (`--compression maximum`), для контекста ИИ или сохранить один раз
+*   **Выбор файлов в скриптах:** маски (`--include "src/**"`), или список путей (`--include-file`).
+*   **Режим сжатия:** на каждый запуск (`--compression maximum`) или сохранить один раз
     (`config set compression maximum`) — общий с окном программы.
 *   **Для CI:** вывод `--json`, прогресс в stderr, понятные коды возврата, `--quiet`.
-*   **Общие настройки:** пресеты, уровень сжатия, API-ключи и свои пресеты одинаковы для окна и для консоли.
+*   **Общие настройки:** пресеты, уровень сжатия и свои пресеты одинаковы для окна и для консоли.
 *   📖 Полная документация: [docs/CLI.md](docs/CLI.md)
 
 ---

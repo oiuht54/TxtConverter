@@ -11,8 +11,7 @@ using TxtConverter.Services;
 namespace TxtConverter.Cli.Commands;
 
 /// <summary>Full conversion pipeline: scan -> file selection -> txt / merged reports.</summary>
-internal sealed class ConvertCommand : CliCommand
-{
+internal sealed class ConvertCommand : CliCommand {
     public override string Name => "convert";
     public override string Summary => "Convert a project folder into AI ready text reports";
     public override string Usage => "convert [path] [options]";
@@ -27,43 +26,18 @@ internal sealed class ConvertCommand : CliCommand
         new OptionDef { Name = "compact-structure", TakesValue = false, Negatable = true, Description = "Collapse stub entries in the structure map" },
         new OptionDef { Name = "merged", TakesValue = false, Negatable = true, Description = "Generate the single merged source file" },
         new OptionDef { Name = "output", Short = 'o', TakesValue = true, ValueName = "dir", Description = "Output directory (default: " + ProjectConstants.OutputDirName + ")" },
-        new OptionDef { Name = "dry-run", TakesValue = false, Description = "Show what would be converted and where, write nothing" },
-        new OptionDef { Name = "ai-task", TakesValue = true, ValueName = "text", Description = "Let the AI pick the relevant files before converting" },
-        new OptionDef { Name = "ai-model", TakesValue = true, ValueName = "name", Description = "Override the AI model for this run" },
-        new OptionDef { Name = "ai-budget", TakesValue = true, ValueName = "tokens", Description = "Override the AI thinking budget (Gemini only)" },
-        new OptionDef { Name = "ai-system-prompt", TakesValue = true, ValueName = "file", Description = "Read the AI system prompt from a file" }
+        new OptionDef { Name = "dry-run", TakesValue = false, Description = "Show what would be converted and where, write nothing" }
     );
 
-    public override async Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx)
-    {
+    public override async Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
         var prefs = ctx.Prefs;
         EnsureNoExtraArgs(args, 1);
 
         // Validate the value options before touching the file system so bad input fails fast.
         CompressionLevel compression = args.EnumValue<CompressionLevel>("compression") ?? prefs.GetCompressionLevel();
 
-        string? aiTask = args.Value("ai-task");
-        AiRequestOptions? aiOptions = null;
-        if (!string.IsNullOrWhiteSpace(aiTask))
-        {
-            // Validate the AI options before scanning so bad input fails fast.
-            aiOptions = AiRequestOptions.Resolve(args, prefs);
-        }
-        else if (args.Has("ai-model") || args.Has("ai-budget") || args.Has("ai-system-prompt"))
-        {
-            ctx.Log.Warn("--ai-model, --ai-budget and --ai-system-prompt have no effect without --ai-task.");
-        }
-
         var project = await ProjectResolver.ResolveAsync(args, ctx);
         ProjectResolver.ApplySelectionFlags(args, project, ctx);
-
-        if (!string.IsNullOrWhiteSpace(aiTask))
-        {
-            ctx.Log.Detail("Running AI Smart Select...");
-            var outcome = await AiSelectionService.RunAsync(project, args, ctx, aiTask, aiOptions);
-            project.SelectedForMerge = new HashSet<string>(outcome.Files, StringComparer.OrdinalIgnoreCase);
-            ctx.Log.Detail($"AI selected {project.SelectedForMerge.Count} files.");
-        }
 
         if (project.FoundFiles.Count == 0)
             throw new CliException(
@@ -86,10 +60,8 @@ internal sealed class ConvertCommand : CliCommand
         ctx.Log.Detail($"Files found: {project.FoundFiles.Count}, merged in full: {project.SelectedForMerge.Count}, stubs: {project.FoundFiles.Count - project.SelectedForMerge.Count}");
         ctx.Log.Detail($"Compression: {compression}, merged file: {(genMerged ? "on" : "off")}");
 
-        if (args.Flag("dry-run") == true)
-        {
-            if (ctx.Json)
-            {
+        if (args.Flag("dry-run") == true) {
+            if (ctx.Json) {
                 ctx.Log.EmitJson(new Dictionary<string, object?> {
                     { "ok", true },
                     { "command", "convert" },
@@ -106,8 +78,7 @@ internal sealed class ConvertCommand : CliCommand
                     { "files", project.FoundFiles.Select(project.Relative).ToList() }
                 });
             }
-            else
-            {
+            else {
                 ctx.Log.Section("Dry run - nothing was written");
                 ctx.Log.Line($"Output directory: {outputDir}");
                 ctx.Log.Line($"Merged in full ({project.SelectedForMerge.Count}):");
@@ -132,11 +103,9 @@ internal sealed class ConvertCommand : CliCommand
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var lastPercent = -1;
-        var progress = new DirectProgress<double>(value =>
-        {
+        var progress = new DirectProgress<double>(value => {
             int percent = (int)(value * 100);
-            if (percent % 5 == 0 && percent != lastPercent)
-            {
+            if (percent % 5 == 0 && percent != lastPercent) {
                 lastPercent = percent;
                 ctx.Log.Detail($"Processing files: {percent}%");
             }
@@ -161,8 +130,7 @@ internal sealed class ConvertCommand : CliCommand
         prefs.SetLastSourceDir(project.RootPath);
         prefs.SetLastPreset(project.PresetName);
 
-        if (ctx.Json)
-        {
+        if (ctx.Json) {
             ctx.Log.EmitJson(new Dictionary<string, object?> {
                 { "ok", true },
                 { "command", "convert" },
@@ -177,8 +145,7 @@ internal sealed class ConvertCommand : CliCommand
                 { "artifacts", artifacts }
             });
         }
-        else
-        {
+        else {
             ctx.Log.Section($"Done in {stopwatch.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s");
             ctx.Log.Line("Results: " + outputDir);
             foreach (string artifact in artifacts)
@@ -188,8 +155,7 @@ internal sealed class ConvertCommand : CliCommand
         return ExitCodes.Success;
     }
 
-    private static List<string> DescribeOutput(string outputDir, ResolvedProject project)
-    {
+    private static List<string> DescribeOutput(string outputDir, ResolvedProject project) {
         var artifacts = new List<string>();
         if (!Directory.Exists(outputDir)) return artifacts;
 
@@ -205,8 +171,7 @@ internal sealed class ConvertCommand : CliCommand
         return artifacts;
     }
 
-    private sealed class DirectProgress<T> : IProgress<T>
-    {
+    private sealed class DirectProgress<T> : IProgress<T> {
         private readonly Action<T> _handler;
         public DirectProgress(Action<T> handler) => _handler = handler;
         public void Report(T value) => _handler(value);

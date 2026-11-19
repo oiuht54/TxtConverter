@@ -18,30 +18,24 @@ using TxtConverter.Services;
 
 namespace TxtConverter.Views;
 
-public partial class MainWindow : Window
-{
+public partial class MainWindow : Window {
     private List<string> _allFoundFiles = new();
     private HashSet<string> _filesSelectedForMerge = new();
     private bool _isProcessing;
     private CancellationTokenSource? _prewarmCts;
 
-    public MainWindow()
-    {
+    public MainWindow() {
         InitializeComponent();
         SetupPresets();
         LoadPreferences();
         Log(Loc("log_app_ready"));
         Log(Loc("log_credits"));
-        ApplyAiAndAdvancedVisibilityState();
     }
 
-    private void Window_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (!string.IsNullOrWhiteSpace(SourceDirBox.Text) && Directory.Exists(SourceDirBox.Text))
-        {
+    private void Window_Loaded(object sender, RoutedEventArgs e) {
+        if (!string.IsNullOrWhiteSpace(SourceDirBox.Text) && Directory.Exists(SourceDirBox.Text)) {
             string? detected = PresetManager.Instance.AutoDetectPreset(SourceDirBox.Text);
-            if (detected != null && (string?)PresetCombo.SelectedItem != detected)
-            {
+            if (detected != null && (string?)PresetCombo.SelectedItem != detected) {
                 Log($" Auto-detected project type: {detected}");
                 PresetCombo.SelectedItem = detected;
             }
@@ -49,39 +43,30 @@ public partial class MainWindow : Window
             Rescan_Click(this, new RoutedEventArgs());
         }
         _ = CheckForUpdatesAsync();
-        ApplyAiAndAdvancedVisibilityState();
     }
 
-    private async Task CheckForUpdatesAsync()
-    {
-        try
-        {
+    private async Task CheckForUpdatesAsync() {
+        try {
             var result = await UpdateCheckerService.Instance.CheckForUpdatesDetailedAsync();
-            if (result.Success && result.IsUpdateAvailable && result.Release != null)
-            {
+            if (result.Success && result.IsUpdateAvailable && result.Release != null) {
                 Log(string.Format(Loc("log_update_found"), result.Release.TagName));
-                Dispatcher.Invoke(() =>
-                {
+                Dispatcher.Invoke(() => {
                     var updateWin = new UpdateNotificationWindow(result.Release);
                     updateWin.Owner = this;
                     updateWin.ShowDialog();
                 });
             }
-            else if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-            {
+            else if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage)) {
                 System.Diagnostics.Debug.WriteLine($"Update check: {result.ErrorMessage}");
             }
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             System.Diagnostics.Debug.WriteLine($"Update check failure: {ex.Message}");
         }
     }
 
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        if (_isProcessing)
-        {
+    protected override void OnClosing(CancelEventArgs e) {
+        if (_isProcessing) {
             e.Cancel = true;
             return;
         }
@@ -90,23 +75,19 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void SavePreferences()
-    {
+    private void SavePreferences() {
         var prefs = PreferenceManager.Instance;
         prefs.SetLastSourceDir(SourceDirBox.Text);
-        if (PresetCombo.SelectedItem is string preset)
-        {
+        if (PresetCombo.SelectedItem is string preset) {
             prefs.SetLastPreset(preset);
         }
         prefs.Save();
     }
 
-    private void LoadPreferences()
-    {
+    private void LoadPreferences() {
         var prefs = PreferenceManager.Instance;
         string lastDir = prefs.GetLastSourceDir();
-        if (!string.IsNullOrWhiteSpace(lastDir) && Directory.Exists(lastDir))
-        {
+        if (!string.IsNullOrWhiteSpace(lastDir) && Directory.Exists(lastDir)) {
             SourceDirBox.Text = lastDir;
             RescanBtn.IsEnabled = true;
         }
@@ -117,104 +98,81 @@ public partial class MainWindow : Window
             PresetCombo.SelectedIndex = 0;
     }
 
-    private void SetupPresets()
-    {
+    private void SetupPresets() {
         PresetCombo.Items.Clear();
-        foreach (var preset in PresetManager.Instance.GetPresetNames())
-        {
+        foreach (var preset in PresetManager.Instance.GetPresetNames()) {
             PresetCombo.Items.Add(preset);
         }
     }
 
-    private void SelectSource_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog
-        {
+    private void SelectSource_Click(object sender, RoutedEventArgs e) {
+        var dialog = new OpenFolderDialog {
             Title = Loc("ui_source_dir"),
             Multiselect = false
         };
-        if (Directory.Exists(SourceDirBox.Text))
-        {
+        if (Directory.Exists(SourceDirBox.Text)) {
             dialog.InitialDirectory = SourceDirBox.Text;
         }
-        if (dialog.ShowDialog() == true)
-        {
+        if (dialog.ShowDialog() == true) {
             SetSourceDirectory(dialog.FolderName);
         }
     }
 
-    private void SetSourceDirectory(string path)
-    {
+    private void SetSourceDirectory(string path) {
         SourceDirBox.Text = path;
         Log(string.Format(Loc("log_dir_selected"), path));
         string? detected = PresetManager.Instance.AutoDetectPreset(path);
-        if (detected != null)
-        {
+        if (detected != null) {
             Log($" Auto-detected project type: {detected}");
-            if ((string?)PresetCombo.SelectedItem == detected)
-            {
+            if ((string?)PresetCombo.SelectedItem == detected) {
                 ApplyPreset(detected, log: false);
             }
-            else
-            {
+            else {
                 PresetCombo.SelectedItem = detected;
             }
         }
-        else
-        {
+        else {
             Log(" Project type could not be auto-detected. Keeping current preset.");
         }
         Rescan_Click(this, new RoutedEventArgs());
     }
 
-    private void Window_Drop(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
+    private void Window_Drop(object sender, DragEventArgs e) {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop)) {
             string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
-            if (files != null && files.Length == 1 && Directory.Exists(files[0]))
-            {
+            if (files != null && files.Length == 1 && Directory.Exists(files[0])) {
                 SetSourceDirectory(files[0]);
             }
         }
     }
 
-    private void Preset_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (PresetCombo.SelectedItem is string presetName)
-        {
+    private void Preset_SelectionChanged(object sender, SelectionChangedEventArgs e) {
+        if (PresetCombo.SelectedItem is string presetName) {
             ApplyPreset(presetName, log: true);
         }
     }
 
-    private void ApplyPreset(string presetName, bool log = true)
-    {
-        if (presetName != "Manual")
-        {
+    private void ApplyPreset(string presetName, bool log = true) {
+        if (presetName != "Manual") {
             ExtensionsBox.Text = PresetManager.Instance.GetExtensionsFor(presetName);
             IgnoredBox.Text = PresetManager.Instance.GetIgnoredFoldersFor(presetName);
             ExclusionsBox.Text = PresetManager.Instance.GetExclusionsFor(presetName);
         }
-        if (log)
-        {
+        if (log) {
             Log(string.Format(Loc("log_preset_selected"), presetName));
         }
         UpdatePresetButtonsState(presetName);
     }
 
-    private void UpdatePresetButtonsState(string presetName)
-    {
+    private void UpdatePresetButtonsState(string presetName) {
         bool isBuiltIn = PresetManager.Instance.IsPresetBuiltIn(presetName);
         DeletePresetBtn.IsEnabled = !isBuiltIn;
         SavePresetBtn.IsEnabled = !isBuiltIn;
     }
 
-    private void SavePreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (PresetCombo.SelectedItem is string presetName)
-        {
-            if (PresetManager.Instance.IsPresetBuiltIn(presetName))
-            {
+    private void SavePreset_Click(object sender, RoutedEventArgs e) {
+        if (PresetCombo.SelectedItem is string presetName) {
+            if (PresetManager.Instance.IsPresetBuiltIn(presetName)) {
                 MessageBox.Show(Loc("msg_preset_builtin_error"), Loc("ui_status_error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -223,16 +181,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AddPreset_Click(object sender, RoutedEventArgs e)
-    {
+    private void AddPreset_Click(object sender, RoutedEventArgs e) {
         var dialog = new PresetNameWindow();
         dialog.Owner = this;
-        if (dialog.ShowDialog() == true)
-        {
+        if (dialog.ShowDialog() == true) {
             string newName = dialog.PresetName;
             if (string.IsNullOrWhiteSpace(newName)) return;
-            if (PresetManager.Instance.HasPreset(newName))
-            {
+            if (PresetManager.Instance.HasPreset(newName)) {
                 MessageBox.Show(Loc("msg_preset_exists"), Loc("ui_status_error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -242,10 +197,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DeletePreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (PresetCombo.SelectedItem is string presetName)
-        {
+    private void DeletePreset_Click(object sender, RoutedEventArgs e) {
+        if (PresetCombo.SelectedItem is string presetName) {
             if (PresetManager.Instance.IsPresetBuiltIn(presetName)) return;
             var confirmResult = MessageBox.Show(
                 string.Format(Loc("msg_preset_confirm_delete"), presetName),
@@ -253,8 +206,7 @@ public partial class MainWindow : Window
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question
             );
-            if (confirmResult == MessageBoxResult.Yes)
-            {
+            if (confirmResult == MessageBoxResult.Yes) {
                 PresetManager.Instance.DeletePreset(presetName);
                 Log($"Custom preset '{presetName}' deleted successfully.");
                 RefreshPresetsCombo("Manual");
@@ -262,12 +214,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshPresetsCombo(string selectPresetName)
-    {
+    private void RefreshPresetsCombo(string selectPresetName) {
         PresetCombo.SelectionChanged -= Preset_SelectionChanged;
         PresetCombo.Items.Clear();
-        foreach (var preset in PresetManager.Instance.GetPresetNames())
-        {
+        foreach (var preset in PresetManager.Instance.GetPresetNames()) {
             PresetCombo.Items.Add(preset);
         }
         PresetCombo.SelectedItem = selectPresetName;
@@ -275,10 +225,8 @@ public partial class MainWindow : Window
         UpdatePresetButtonsState(selectPresetName);
     }
 
-    private async void Rescan_Click(object sender, RoutedEventArgs e)
-    {
-        if (string.IsNullOrWhiteSpace(SourceDirBox.Text))
-        {
+    private async void Rescan_Click(object sender, RoutedEventArgs e) {
+        if (string.IsNullOrWhiteSpace(SourceDirBox.Text)) {
             Log(Loc("log_error_no_dir"));
             return;
         }
@@ -286,24 +234,20 @@ public partial class MainWindow : Window
         StatusLabel.Text = Loc("ui_status_scanning");
         Log(Loc("log_scanning_start"));
         StatusProgressBar.IsIndeterminate = true;
-        try
-        {
+        try {
             var exts = ExtensionsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
             var ignored = IgnoredBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
             string globalIgnoredRaw = PreferenceManager.Instance.GetGlobalIgnoredFolders();
-            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw))
-            {
+            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw)) {
                 var globalIgnored = globalIgnoredRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
                 ignored = ignored.Union(globalIgnored, StringComparer.OrdinalIgnoreCase).ToList();
             }
             var scanner = new FileScanner(exts, ignored);
             _allFoundFiles = await scanner.ScanAsync(SourceDirBox.Text);
-
             var localExclusions = ExclusionsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
             string globalExclusionsRaw = PreferenceManager.Instance.GetGlobalExcludedPaths();
             var globalExclusions = globalExclusionsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
             var allExclusions = localExclusions.Union(globalExclusions, StringComparer.OrdinalIgnoreCase).ToList();
-
             var matcher = new ExclusionMatcher(string.Join(",", allExclusions));
             _filesSelectedForMerge = new HashSet<string>(
                 _allFoundFiles.Where(file => !matcher.IsExcluded(file, SourceDirBox.Text))
@@ -313,37 +257,29 @@ public partial class MainWindow : Window
             UpdateButtonsState();
             PrewarmFiles(_allFoundFiles);
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             Log(string.Format(Loc("log_scan_error"), ex.Message));
         }
-        finally
-        {
+        finally {
             SetUiBlocked(false);
             StatusProgressBar.IsIndeterminate = false;
             StatusLabel.Text = Loc("ui_status_waiting");
         }
     }
 
-    private void PrewarmFiles(List<string> files)
-    {
+    private void PrewarmFiles(List<string> files) {
         _prewarmCts?.Cancel();
         _prewarmCts = new CancellationTokenSource();
         var ct = _prewarmCts.Token;
         var filesList = files.ToList();
-        Task.Run(() =>
-        {
-            try
-            {
-                Parallel.ForEach(filesList, new ParallelOptions
-                {
+        Task.Run(() => {
+            try {
+                Parallel.ForEach(filesList, new ParallelOptions {
                     MaxDegreeOfParallelism = Environment.ProcessorCount,
                     CancellationToken = ct
-                }, file =>
-                {
+                }, file => {
                     if (ct.IsCancellationRequested) return;
-                    try
-                    {
+                    try {
                         using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 8192, FileOptions.SequentialScan);
                         var buffer = new byte[Math.Min(fs.Length, 65536)];
                         _ = fs.Read(buffer, 0, buffer.Length);
@@ -356,58 +292,18 @@ public partial class MainWindow : Window
         }, ct);
     }
 
-    private void SelectFiles_Click(object sender, RoutedEventArgs e)
-    {
+    private void SelectFiles_Click(object sender, RoutedEventArgs e) {
         if (_allFoundFiles.Count == 0) return;
         var dialog = new SelectionWindow(_allFoundFiles, _filesSelectedForMerge, SourceDirBox.Text);
         dialog.Owner = this;
-        if (dialog.ShowDialog() == true && dialog.Result != null)
-        {
+        if (dialog.ShowDialog() == true && dialog.Result != null) {
             _filesSelectedForMerge = dialog.Result;
             Log(string.Format(Loc("log_files_selected"), _filesSelectedForMerge.Count, _allFoundFiles.Count));
         }
     }
 
-    private void AiSelect_Click(object sender, RoutedEventArgs e)
-    {
-        if (_allFoundFiles.Count == 0) return;
-        var provider = PreferenceManager.Instance.GetAiProvider();
-        string apiKey = PreferenceManager.Instance.GetAiApiKey();
-        bool isKeyMissing = string.IsNullOrWhiteSpace(apiKey);
-        if (provider == AiProvider.OpenAiCompatible)
-        {
-            isKeyMissing = false;
-        }
-        if (isKeyMissing)
-        {
-            MessageBox.Show($"Please set your API Key for {provider} in Settings first.", "API Key Missing", MessageBoxButton.OK, MessageBoxImage.Information);
-            Settings_Click(null, null);
-            return;
-        }
-        var dialog = new AiTaskWindow(SourceDirBox.Text, _allFoundFiles);
-        dialog.Owner = this;
-        if (dialog.ShowDialog() == true && dialog.ResultPaths != null)
-        {
-            _filesSelectedForMerge = new HashSet<string>(dialog.ResultPaths);
-            Log("✨ AI Selection Applied:");
-            Log($" Task: {dialog.PromptBox.Text.Replace("\r", "").Replace("\n", " ")}");
-            Log($" Selected: {_filesSelectedForMerge.Count} files.");
-            foreach (var f in _filesSelectedForMerge.Take(5))
-                Log($"  - {Path.GetFileName(f)}");
-            if (_filesSelectedForMerge.Count > 5) Log("  ...");
-            MessageBox.Show($"AI selected {_filesSelectedForMerge.Count} files based on your task.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
-            TelemetryService.Instance.TrackEvent("ai_used", new Dictionary<string, object> {
-                { "files_selected", _filesSelectedForMerge.Count },
-                { "total_files_in_project", _allFoundFiles.Count },
-                { "provider", PreferenceManager.Instance.GetAiProvider().ToString() }
-            });
-        }
-    }
-
-    private async void Convert_Click(object sender, RoutedEventArgs e)
-    {
-        if (_allFoundFiles.Count == 0)
-        {
+    private async void Convert_Click(object sender, RoutedEventArgs e) {
+        if (_allFoundFiles.Count == 0) {
             Log(Loc("log_no_files"));
             return;
         }
@@ -418,12 +314,10 @@ public partial class MainWindow : Window
         StatusProgressBar.IsIndeterminate = false;
         StatusProgressBar.Value = 0;
         DateTime startTime = DateTime.Now;
-        try
-        {
+        try {
             var ignored = IgnoredBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
             string globalIgnoredRaw = PreferenceManager.Instance.GetGlobalIgnoredFolders();
-            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw))
-            {
+            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw)) {
                 var globalIgnored = globalIgnoredRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
                 ignored = ignored.Union(globalIgnored, StringComparer.OrdinalIgnoreCase).ToList();
             }
@@ -456,95 +350,64 @@ public partial class MainWindow : Window
                 { "compression", compLevel.ToString() }
             });
         }
-        catch (Exception ex)
-        {
+        catch (Exception ex) {
             Log(string.Format(Loc("log_conversion_error"), ex.Message));
             StatusLabel.Text = Loc("ui_status_error");
             TelemetryService.Instance.TrackEvent("conversion_failed", new Dictionary<string, object> {
                 { "error_message", ex.Message }
             });
         }
-        finally
-        {
+        finally {
             SetUiBlocked(false);
             StatusProgressBar.Value = 1;
         }
     }
 
-    private void SetUiBlocked(bool isBlocked)
-    {
+    private void SetUiBlocked(bool isBlocked) {
         _isProcessing = isBlocked;
         SelectSourceBtn.IsEnabled = !isBlocked;
         PresetCombo.IsEnabled = !isBlocked;
         RescanBtn.IsEnabled = !isBlocked && !string.IsNullOrEmpty(SourceDirBox.Text);
         ConvertBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
         SelectFilesBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
-        AiSelectBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0 && PreferenceManager.Instance.GetAiEnabled();
         ConversionSettingsBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
         if (isBlocked) Mouse.OverrideCursor = Cursors.Wait;
         else Mouse.OverrideCursor = null;
     }
 
-    private void UpdateButtonsState()
-    {
+    private void UpdateButtonsState() {
         bool hasFiles = _allFoundFiles.Count > 0;
         bool hasDir = !string.IsNullOrEmpty(SourceDirBox.Text);
         RescanBtn.IsEnabled = hasDir;
         SelectFilesBtn.IsEnabled = hasFiles;
-        AiSelectBtn.IsEnabled = hasFiles && PreferenceManager.Instance.GetAiEnabled();
         ConversionSettingsBtn.IsEnabled = hasFiles;
         ConvertBtn.IsEnabled = hasFiles;
     }
 
-    private void Log(string message)
-    {
+    private void Log(string message) {
         LogBox.AppendText(message + Environment.NewLine);
         LogBox.ScrollToEnd();
     }
 
     private string Loc(string key) => LanguageManager.Instance.GetString(key);
 
-    private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
-    {
+    private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e) {
         if (e.ChangedButton == MouseButton.Left) DragMove();
     }
 
-    private void Settings_Click(object? sender, RoutedEventArgs? e)
-    {
+    private void Settings_Click(object? sender, RoutedEventArgs? e) {
         var settingsWin = new SettingsWindow();
         settingsWin.Owner = this;
         settingsWin.ShowDialog();
-        ApplyAiAndAdvancedVisibilityState();
-        if (!string.IsNullOrWhiteSpace(SourceDirBox.Text))
-        {
+        if (!string.IsNullOrWhiteSpace(SourceDirBox.Text)) {
             Rescan_Click(this, new RoutedEventArgs());
         }
     }
 
-    private void ApplyAiAndAdvancedVisibilityState()
-    {
-        bool aiEnabled = PreferenceManager.Instance.GetAiEnabled();
-        if (!aiEnabled)
-        {
-            AiSelectBtn.Visibility = Visibility.Collapsed;
-            ColAiSelect.Width = new GridLength(0);
-            ColAiSpacer.Width = new GridLength(0);
-        }
-        else
-        {
-            AiSelectBtn.Visibility = Visibility.Visible;
-            ColAiSelect.Width = new GridLength(1, GridUnitType.Star);
-            ColAiSpacer.Width = new GridLength(15);
-        }
-        UpdateButtonsState();
-    }
-
-    private void ConversionSettings_Click(object sender, RoutedEventArgs e)
-    {
+    private void ConversionSettings_Click(object sender, RoutedEventArgs e) {
         var dialog = new ConversionSettingsWindow();
         dialog.Owner = this;
-        if (dialog.ShowDialog() == true)
-        {
+        if (dialog.ShowDialog() == true) {
             Log("⚙ Conversion Settings Updated.");
         }
     }
