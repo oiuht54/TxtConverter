@@ -85,7 +85,7 @@ REM Full reference: docs/CLI.md
 TxtConverter.exe test                                              REM verify the installation
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
 TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --no-pdf --dry-run
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
 TxtConverter.exe ai select "C:\Projects\MyGame" --task "fix the player movement" --save selection.txt
 TxtConverter.exe ai select "C:\Projects\MyGame" --task "fix the player movement" --debug
 TxtConverter.exe update check --open
@@ -93,7 +93,7 @@ TxtConverter.exe update check --open
 
 | Command | What it does |
 |---|---|
-| `convert` | Full pipeline: scan → file selection → txt / merged / PDF reports |
+| `convert` | Full pipeline: scan → file selection → txt / merged reports |
 | `scan` | List and count the files a conversion would pick up |
 | `detect` | Show the auto-detected preset |
 | `presets` | `list` / `show` / `save` / `delete` preset definitions |
@@ -194,7 +194,7 @@ REM Полная справка: docs/CLI.md
 TxtConverter.exe test                                              REM проверить установку
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
 TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --no-pdf --dry-run
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
 TxtConverter.exe ai select "C:\Projects\MyGame" --task "починить движение игрока" --save selection.txt
 TxtConverter.exe ai select "C:\Projects\MyGame" --task "починить движение игрока" --debug
 TxtConverter.exe update check --open
@@ -202,7 +202,7 @@ TxtConverter.exe update check --open
 
 | Команда | Что делает |
 |---|---|
-| `convert` | Полный цикл: сканирование → выбор файлов → txt / общий файл / PDF-отчёт |
+| `convert` | Полный цикл: сканирование → выбор файлов → txt / общий файл |
 | `scan` | Показывает список файлов, которые попадут в конвертацию |
 | `detect` | Показывает автоматически определённый пресет |
 | `presets` | `list` / `show` / `save` / `delete` — работа с пресетами |

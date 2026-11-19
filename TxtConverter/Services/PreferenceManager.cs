@@ -8,22 +8,22 @@ using TxtConverter.Core.Enums;
 
 namespace TxtConverter.Services;
 
-public class PresetModel {
+public class PresetModel
+{
     public string Name { get; set; } = string.Empty;
     public string Extensions { get; set; } = string.Empty;
     public string IgnoredFolders { get; set; } = string.Empty;
     public string Exclusions { get; set; } = string.Empty;
 }
 
-public class AppSettings {
+public class AppSettings
+{
     public string Language { get; set; } = ProjectConstants.LangEn;
     public string LastSourceDir { get; set; } = string.Empty;
     public string LastPreset { get; set; } = "Unity Engine";
     public bool GenerateStructure { get; set; } = false;
     public bool CompactMode { get; set; } = true;
     public bool GenerateMerged { get; set; } = true;
-    public bool GeneratePdf { get; set; } = true;
-    public PdfMode PdfMode { get; set; } = PdfMode.Standard;
     public CompressionLevel Compression { get; set; } = CompressionLevel.Smart;
 
     // AI Common
@@ -60,11 +60,11 @@ public class AppSettings {
     // Global Settings
     public string GlobalIgnoredFolders { get; set; } = string.Empty;
     public string GlobalExcludedPaths { get; set; } = string.Empty;
-
     public List<PresetModel> CustomPresets { get; set; } = new();
 }
 
-public class PreferenceManager {
+public class PreferenceManager
+{
     private static PreferenceManager? _instance;
     public static PreferenceManager Instance => _instance ??= new PreferenceManager();
 
@@ -72,7 +72,8 @@ public class PreferenceManager {
     private readonly string _settingsPath;
     private readonly object _fileLock = new object();
 
-    private PreferenceManager() {
+    private PreferenceManager()
+    {
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string folder = Path.Combine(appData, ProjectConstants.AppDataFolderName);
         Directory.CreateDirectory(folder);
@@ -83,59 +84,73 @@ public class PreferenceManager {
     /// <summary>Absolute path of the settings.json file (shared by the GUI and the CLI).</summary>
     public string SettingsPath => _settingsPath;
 
-    public void Load() {
-        lock (_fileLock) {
-            if (File.Exists(_settingsPath)) {
-                try {
+    public void Load()
+    {
+        lock (_fileLock)
+        {
+            if (File.Exists(_settingsPath))
+            {
+                try
+                {
                     string json = File.ReadAllText(_settingsPath);
-                    var options = new JsonSerializerOptions {
+                    var options = new JsonSerializerOptions
+                    {
                         PropertyNameCaseInsensitive = true,
                         AllowTrailingCommas = true,
                         ReadCommentHandling = JsonCommentHandling.Skip
                     };
                     var loaded = JsonSerializer.Deserialize<AppSettings>(json, options);
-                    if (loaded != null) {
+                    if (loaded != null)
+                    {
                         _settings = loaded;
-                        if (!string.IsNullOrEmpty(_settings.AiApiKey)) {
+                        if (!string.IsNullOrEmpty(_settings.AiApiKey))
+                        {
                             try { _settings.AiApiKey = FromBase64(_settings.AiApiKey); } catch { }
                         }
-                        if (!string.IsNullOrEmpty(_settings.NvidiaApiKey)) {
+                        if (!string.IsNullOrEmpty(_settings.NvidiaApiKey))
+                        {
                             try { _settings.NvidiaApiKey = FromBase64(_settings.NvidiaApiKey); } catch { }
                         }
-                        if (!string.IsNullOrEmpty(_settings.CustomOpenAiApiKey)) {
+                        if (!string.IsNullOrEmpty(_settings.CustomOpenAiApiKey))
+                        {
                             try { _settings.CustomOpenAiApiKey = FromBase64(_settings.CustomOpenAiApiKey); } catch { }
                         }
                     }
                 }
-                catch {
+                catch
+                {
                     _settings = new AppSettings();
                 }
             }
 
-            if (string.IsNullOrEmpty(_settings.InstallationId)) {
+            if (string.IsNullOrEmpty(_settings.InstallationId))
+            {
                 _settings.InstallationId = Guid.NewGuid().ToString();
                 SaveInternal();
             }
         }
     }
 
-    public void Save() {
-        lock (_fileLock) {
+    public void Save()
+    {
+        lock (_fileLock)
+        {
             SaveInternal();
         }
     }
 
-    private void SaveInternal() {
-        try {
-            var settingsClone = new AppSettings {
+    private void SaveInternal()
+    {
+        try
+        {
+            var settingsClone = new AppSettings
+            {
                 Language = _settings.Language,
                 LastSourceDir = _settings.LastSourceDir,
                 LastPreset = _settings.LastPreset,
                 GenerateStructure = _settings.GenerateStructure,
                 CompactMode = _settings.CompactMode,
                 GenerateMerged = _settings.GenerateMerged,
-                GeneratePdf = _settings.GeneratePdf,
-                PdfMode = _settings.PdfMode,
                 Compression = _settings.Compression,
                 AiEnabled = _settings.AiEnabled,
                 AiProvider = _settings.AiProvider,
@@ -170,26 +185,32 @@ public class PreferenceManager {
         catch { }
     }
 
-    private string ToBase64(string plainText) {
+    private string ToBase64(string plainText)
+    {
         if (string.IsNullOrEmpty(plainText)) return plainText;
-        try {
+        try
+        {
             byte[] bytes = Encoding.UTF8.GetBytes(plainText);
             return Convert.ToBase64String(bytes);
         }
-        catch {
+        catch
+        {
             return plainText;
         }
     }
 
-    private string FromBase64(string base64Text) {
+    private string FromBase64(string base64Text)
+    {
         if (string.IsNullOrEmpty(base64Text)) return base64Text;
-        try {
+        try
+        {
             string trimmed = base64Text.Trim();
             if (trimmed.Length % 4 != 0) return base64Text;
             byte[] bytes = Convert.FromBase64String(trimmed);
             return Encoding.UTF8.GetString(bytes);
         }
-        catch {
+        catch
+        {
             return base64Text;
         }
     }
@@ -197,31 +218,18 @@ public class PreferenceManager {
     // --- Getters / Setters ---
     public string GetLanguage() => _settings.Language;
     public void SetLanguage(string lang) { _settings.Language = lang; Save(); }
-
     public string GetLastSourceDir() => _settings.LastSourceDir;
     public void SetLastSourceDir(string path) { _settings.LastSourceDir = path; Save(); }
-
     public string GetLastPreset() => _settings.LastPreset;
     public void SetLastPreset(string preset) { _settings.LastPreset = preset; Save(); }
-
     public bool GetGenerateStructure() => _settings.GenerateStructure;
     public void SetGenerateStructure(bool val) { _settings.GenerateStructure = val; Save(); }
-
     public bool GetCompactMode() => _settings.CompactMode;
     public void SetCompactMode(bool val) { _settings.CompactMode = val; Save(); }
-
     public bool GetGenerateMerged() => _settings.GenerateMerged;
     public void SetGenerateMerged(bool val) { _settings.GenerateMerged = val; Save(); }
-
-    public bool GetGeneratePdf() => _settings.GeneratePdf;
-    public void SetGeneratePdf(bool val) { _settings.GeneratePdf = val; Save(); }
-
-    public PdfMode GetPdfMode() => _settings.PdfMode;
-    public void SetPdfMode(PdfMode val) { _settings.PdfMode = val; Save(); }
-
     public CompressionLevel GetCompressionLevel() => _settings.Compression;
     public void SetCompressionLevel(CompressionLevel level) { _settings.Compression = level; Save(); }
-
     public bool GetAiEnabled() => _settings.AiEnabled;
     public void SetAiEnabled(bool val) { _settings.AiEnabled = val; Save(); }
 
@@ -229,32 +237,39 @@ public class PreferenceManager {
     public AiProvider GetAiProvider() => _settings.AiProvider;
     public void SetAiProvider(AiProvider provider) { _settings.AiProvider = provider; Save(); }
 
-    public string GetAiSystemPrompt() {
+    public string GetAiSystemPrompt()
+    {
         return string.IsNullOrWhiteSpace(_settings.AiSystemPrompt)
             ? ProjectConstants.DefaultAiSystemPrompt
             : _settings.AiSystemPrompt;
     }
 
-    public void SetAiSystemPrompt(string prompt) {
+    public void SetAiSystemPrompt(string prompt)
+    {
         _settings.AiSystemPrompt = prompt;
         Save();
     }
 
-    public void ResetAiSystemPrompt(bool persist = true) {
+    public void ResetAiSystemPrompt(bool persist = true)
+    {
         _settings.AiSystemPrompt = ProjectConstants.DefaultAiSystemPrompt;
         if (persist) Save();
     }
 
-    public string GetAiApiKey() {
-        return _settings.AiProvider switch {
+    public string GetAiApiKey()
+    {
+        return _settings.AiProvider switch
+        {
             AiProvider.NvidiaNim => _settings.NvidiaApiKey,
             AiProvider.OpenAiCompatible => _settings.CustomOpenAiApiKey,
             _ => _settings.AiApiKey
         };
     }
 
-    public string GetAiModel() {
-        return _settings.AiProvider switch {
+    public string GetAiModel()
+    {
+        return _settings.AiProvider switch
+        {
             AiProvider.NvidiaNim => _settings.NvidiaModel,
             AiProvider.OpenAiCompatible => _settings.CustomOpenAiModel,
             _ => _settings.AiModel

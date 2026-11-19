@@ -9,11 +9,11 @@ using TxtConverter.Services;
 namespace TxtConverter.Cli.Commands;
 
 /// <summary>Reads and writes the settings file that is shared with the GUI.</summary>
-internal sealed class ConfigCommand : CliCommand {
+internal sealed class ConfigCommand : CliCommand
+{
     public override string Name => "config";
     public override string Summary => "list | get | set | reset | path of the shared settings";
     public override string Usage => "config <list|get|set|reset|path> [key] [value]";
-
     public override string Description =>
         "Actions:\n" +
         "  list               Print every setting (secrets are masked)\n" +
@@ -78,12 +78,6 @@ internal sealed class ConfigCommand : CliCommand {
         new("generate-merged", GroupConversion, "Generate the single merged source file",
             p => Bool(p.GetGenerateMerged()),
             (p, v) => p.SetGenerateMerged(ParseBool(v))),
-        new("generate-pdf", GroupConversion, "Generate the PDF report",
-            p => Bool(p.GetGeneratePdf()),
-            (p, v) => p.SetGeneratePdf(ParseBool(v))),
-        new("pdf-mode", GroupConversion, "PDF layout mode (standard, compact, extreme)",
-            p => p.GetPdfMode().ToString(),
-            (p, v) => p.SetPdfMode(ParseEnum<PdfMode>(v))),
 
         new("ai.enabled", GroupGeneral, "Enable the AI Smart Select feature",
             p => Bool(p.GetAiEnabled()),
@@ -147,11 +141,13 @@ internal sealed class ConfigCommand : CliCommand {
             (p, v) => p.SetCustomOpenAiTopP(ParseDouble(v)))
     };
 
-    public override Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
+    public override Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx)
+    {
         string action = args.Positional.Count > 0 ? args.Positional[0].ToLowerInvariant() : "list";
         if (args.Positional.Count > 0) args.Positional.RemoveAt(0);
 
-        return Task.FromResult(action switch {
+        return Task.FromResult(action switch
+        {
             "list" => List(ctx),
             "get" => Get(args, ctx),
             "set" => Set(args, ctx),
@@ -161,8 +157,10 @@ internal sealed class ConfigCommand : CliCommand {
         });
     }
 
-    private static int List(CliContext ctx) {
-        if (ctx.Json) {
+    private static int List(CliContext ctx)
+    {
+        if (ctx.Json)
+        {
             ctx.Log.EmitJson(new Dictionary<string, object?> {
                 { "ok", true },
                 { "command", "config list" },
@@ -174,11 +172,10 @@ internal sealed class ConfigCommand : CliCommand {
 
         ctx.Log.Line("Settings file: " + PreferenceManager.Instance.SettingsPath);
         ctx.Log.Section($"Settings ({Keys.Count})");
-
-        foreach (string group in GroupOrder) {
+        foreach (string group in GroupOrder)
+        {
             var groupKeys = Keys.Where(k => k.Group == group).ToList();
             if (groupKeys.Count == 0) continue;
-
             ctx.Log.Line($"-- {group} --");
             foreach (ConfigKeyDef key in groupKeys)
                 ctx.Log.Line($"  {key.Key.PadRight(26)} {Compact(Mask(key, key.Get(ctx.Prefs))).PadRight(30)} {key.Description}");
@@ -187,16 +184,17 @@ internal sealed class ConfigCommand : CliCommand {
     }
 
     /// <summary>Single line, length limited version of a setting value for list output.</summary>
-    private static string Compact(string value) {
+    private static string Compact(string value)
+    {
         string single = value.Replace("\r", " ").Replace("\n", " ").Trim();
         if (single.Length <= 30) return single.Length == 0 ? "<empty>" : single;
         return single[..29] + "…";
     }
 
-    private static int Get(ParsedArgs args, CliContext ctx) {
+    private static int Get(ParsedArgs args, CliContext ctx)
+    {
         ConfigKeyDef key = RequireKey(args);
         string value = Mask(key, key.Get(ctx.Prefs));
-
         if (ctx.Json)
             ctx.Log.EmitJson(new Dictionary<string, object?> { { "ok", true }, { "command", "config get" }, { "key", key.Key }, { "value", value } });
         else
@@ -204,15 +202,14 @@ internal sealed class ConfigCommand : CliCommand {
         return ExitCodes.Success;
     }
 
-    private static int Set(ParsedArgs args, CliContext ctx) {
+    private static int Set(ParsedArgs args, CliContext ctx)
+    {
         ConfigKeyDef key = RequireKey(args);
         if (args.Positional.Count < 2)
             throw CliException.Usage($"Missing value. Usage: TxtConverter.exe config set {key.Key} <value>");
         string value = args.Positional[1];
-
         key.Set(ctx.Prefs, value);
         ctx.Prefs.Save();
-
         string stored = Mask(key, key.Get(ctx.Prefs));
         if (ctx.Json)
             ctx.Log.EmitJson(new Dictionary<string, object?> { { "ok", true }, { "command", "config set" }, { "key", key.Key }, { "value", stored } });
@@ -221,18 +218,18 @@ internal sealed class ConfigCommand : CliCommand {
         return ExitCodes.Success;
     }
 
-    private static int Reset(ParsedArgs args, CliContext ctx) {
+    private static int Reset(ParsedArgs args, CliContext ctx)
+    {
         ConfigKeyDef key = RequireKey(args);
         if (args.Positional.Count > 1)
             throw CliException.Usage($"Unexpected argument '{args.Positional[1]}'.");
-
         string value = ResetValue(ctx.Prefs, key.Key, persist: true);
-
         if (ctx.Json)
             ctx.Log.EmitJson(new Dictionary<string, object?> {
                 { "ok", true }, { "command", "config reset" }, { "key", key.Key }, { "value", value }
             });
-        else {
+        else
+        {
             ctx.Log.Success($"{key.Key} reset to the factory default.");
             ctx.Log.Result(value);
         }
@@ -243,16 +240,17 @@ internal sealed class ConfigCommand : CliCommand {
     /// Resets a setting to its factory default. 'persist: false' lets the self test verify
     /// the command logic without rewriting the settings file.
     /// </summary>
-    internal static string ResetValue(PreferenceManager prefs, string keyName, bool persist) {
+    internal static string ResetValue(PreferenceManager prefs, string keyName, bool persist)
+    {
         if (!keyName.Equals("ai.system-prompt", StringComparison.OrdinalIgnoreCase))
             throw CliException.Usage(
                 $"Only 'ai.system-prompt' can be reset. Change other keys with: config set {keyName} <value>");
-
         prefs.ResetAiSystemPrompt(persist);
         return prefs.GetAiSystemPrompt();
     }
 
-    private static int Path(CliContext ctx) {
+    private static int Path(CliContext ctx)
+    {
         if (ctx.Json)
             ctx.Log.EmitJson(new Dictionary<string, object?> { { "ok", true }, { "command", "config path" }, { "settingsPath", PreferenceManager.Instance.SettingsPath } });
         else
@@ -260,15 +258,17 @@ internal sealed class ConfigCommand : CliCommand {
         return ExitCodes.Success;
     }
 
-    private static ConfigKeyDef RequireKey(ParsedArgs args) {
+    private static ConfigKeyDef RequireKey(ParsedArgs args)
+    {
         if (args.Positional.Count == 0 || string.IsNullOrWhiteSpace(args.Positional[0]))
             throw CliException.Usage("Missing settings key. Run 'TxtConverter.exe config list' to see all keys.");
         string name = args.Positional[0];
         return Keys.FirstOrDefault(k => k.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
-               ?? throw CliException.NotFound($"Unknown settings key '{name}'. Run 'TxtConverter.exe config list' to see all keys.");
+            ?? throw CliException.NotFound($"Unknown settings key '{name}'. Run 'TxtConverter.exe config list' to see all keys.");
     }
 
-    private static string Mask(ConfigKeyDef key, string value) {
+    private static string Mask(ConfigKeyDef key, string value)
+    {
         if (!key.Secret) return value;
         if (string.IsNullOrEmpty(value)) return "<not set>";
         return $"*** ({value.Length} chars)";
@@ -276,33 +276,39 @@ internal sealed class ConfigCommand : CliCommand {
 
     private static string Bool(bool value) => value ? "on" : "off";
 
-    private static bool ParseBool(string value) {
-        switch (value.Trim().ToLowerInvariant()) {
+    private static bool ParseBool(string value)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
             case "on" or "true" or "1" or "yes" or "y": return true;
             case "off" or "false" or "0" or "no" or "n" or "": return false;
             default: throw CliException.Usage($"Invalid boolean '{value}'. Allowed: on, off, true, false.");
         }
     }
 
-    private static int ParseInt(string value) {
+    private static int ParseInt(string value)
+    {
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
             throw CliException.Usage($"Invalid number '{value}'.");
         return parsed;
     }
 
-    private static double ParseDouble(string value) {
+    private static double ParseDouble(string value)
+    {
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
             throw CliException.Usage($"Invalid number '{value}'.");
         return parsed;
     }
 
-    private static string RequireEnum(string value, params string[] allowed) {
+    private static string RequireEnum(string value, params string[] allowed)
+    {
         if (!allowed.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
             throw CliException.Usage($"Invalid value '{value}'. Allowed: {string.Join(", ", allowed)}.");
         return value.Trim().ToLowerInvariant();
     }
 
-    private static TEnum ParseEnum<TEnum>(string value) where TEnum : struct, Enum {
+    private static TEnum ParseEnum<TEnum>(string value) where TEnum : struct, Enum
+    {
         if (Enum.TryParse<TEnum>(value, true, out var parsed) && Enum.IsDefined(typeof(TEnum), parsed)) return parsed;
         throw CliException.Usage($"Invalid value '{value}'. Allowed: {string.Join(", ", Enum.GetNames(typeof(TEnum)))}.");
     }

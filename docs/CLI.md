@@ -12,7 +12,7 @@ TxtConverter.exe gui             -> graphical interface (explicit)
 
 The CLI is built from the same project and shipped in the same file as the GUI, so there is nothing extra
 to download, install or keep in sync. The whole conversion pipeline (presets, compression, structure maps,
-merged files, PDF reports, custom presets, AI Smart Select, settings, update checks) is available from
+merged files, custom presets, AI Smart Select, settings, update checks) is available from
 the command line, and both front ends share the same `settings.json`. A few interactions are intentionally
 GUI-only; see [Intentional CLI differences](#intentional-cli-differences).
 
@@ -49,7 +49,7 @@ TxtConverter.exe convert "C:\Projects\MyGame"
 
 REM 3. Only the scripts that matter, nothing else, preview first
 TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --no-pdf
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**"
 ```
 
 The result is always written to `<project>/_ConvertedToTxt` unless `--output` says otherwise.
@@ -60,7 +60,7 @@ The result is always written to `<project>/_ConvertedToTxt` unless `--output` sa
 
 | Command | Description |
 |---|---|
-| `convert [path]` | Full pipeline: scan → file selection → txt / merged / PDF reports |
+| `convert [path]` | Full pipeline: scan → file selection → txt / merged reports |
 | `scan [path]` | List (and count) the files a conversion would pick up |
 | `detect [path]` | Show the preset the auto detection selects |
 | `presets <list\|show\|save\|delete>` | Manage built-in and custom presets |
@@ -191,8 +191,6 @@ List files contain one entry per line, `#` starts a comment, and entries may be 
 | `--structure` / `--no-structure` | Embed the file structure map in the report |
 | `--compact-structure` / `--no-compact-structure` | Collapse stub entries in the structure map |
 | `--merged` / `--no-merged` | Generate the single merged source file |
-| `--pdf` / `--no-pdf` | Generate the PDF report |
-| `--pdf-mode <standard\|compact\|extreme>` | PDF layout mode |
 | `-o, --output <dir>` | Output directory (default: `<project>/_ConvertedToTxt`), relative paths are resolved against the project |
 | `--dry-run` | Print what would be converted and where, write nothing |
 | `--ai-task <text>` | Let the AI pick the relevant files before converting |
@@ -231,8 +229,8 @@ change the global default.
 REM Everything, default settings (identical to pressing START CONVERSION in the GUI)
 TxtConverter.exe convert "C:\Projects\MyGame"
 
-REM Only the player scripts, max compression, no PDF, everything else as stubs
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/player/**" -c maximum --no-pdf
+REM Only the player scripts, max compression, everything else as stubs
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/player/**" -c maximum
 
 REM Preview first, then really convert into a custom folder
 TxtConverter.exe convert "C:\Projects\MyGame" --include "*.cs" --dry-run
@@ -332,7 +330,7 @@ Keys are grouped in `config list`:
 | Group | Keys |
 |---|---|
 | General | `language`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset`, `ai.enabled`, `ai.provider`, `ai.system-prompt` |
-| Conversion settings | `compression` (`none`/`smart`/`maximum`), `generate-structure`, `compact-mode`, `generate-merged`, `generate-pdf`, `pdf-mode` |
+| Conversion settings | `compression` (`none`/`smart`/`maximum`), `generate-structure`, `compact-mode`, `generate-merged` |
 | AI: Google Gemini | `ai.api-key`, `ai.model`, `ai.thinking-enabled`, `ai.thinking-budget` |
 | AI: NVIDIA NIM | `nvidia.api-key`, `nvidia.model`, `nvidia.max-tokens`, `nvidia.temperature`, `nvidia.top-p`, `nvidia.reasoning-enabled` |
 | AI: OpenAI compatible | `custom.endpoint`, `custom.api-key`, `custom.model`, `custom.max-tokens`, `custom.temperature`, `custom.top-p` |
@@ -461,7 +459,7 @@ runs the **production code** against it, then checks the results:
 | `debug-output` | `--debug` JSON contains `request`/`rawResponse`, the normal output does not |
 | `update-options` | `update check --open` is accepted |
 | `convert-merged` | Structure map, full file contents and stub markers in the merged report |
-| `convert-pdf` | PDF is rendered and starts with the `%PDF` header |
+| `text-only-output` | Verifies no PDF files are generated and removed `--pdf` / `--pdf-mode` flags are rejected |
 | `update-check` | GitHub release query (only with `--online`) |
 
 * The temporary project is deleted afterwards, use `--keep` to inspect it.
@@ -488,7 +486,6 @@ Typical output:
   [PASS] compression       gd none 43B / smart 40B / max 39B, tscn 208B -> 50B
   [PASS] compression-mode  none 2 KB vs maximum 1 KB (Godot optimizer applied)
   [PASS] convert-merged    _SelfTest_Full_Source_code.txt (1927 B) + 8 txt files
-  [PASS] convert-pdf       _SelfTest_Report.pdf (99 KB)
   [SKIP] update-check      network checks disabled (use --online)
 All 18 checks passed (1 skipped).
 ```
@@ -502,7 +499,7 @@ All 18 checks passed (1 skipped).
 ```yaml
 - name: Prepare code for the AI reviewer
   shell: cmd
-  run: TxtConverter.exe convert "${{ github.workspace }}" --preset "C# (.NET / Visual Studio)" --no-pdf --quiet
+  run: TxtConverter.exe convert "${{ github.workspace }}" --preset "C# (.NET / Visual Studio)" --quiet
 ```
 
 ### PowerShell
@@ -547,8 +544,7 @@ These GUI interactions are deliberately not ported to the command line:
   `--exclude-file`; they are scriptable and deterministic.
 * **Automatic update check on startup / update notification dialog** — automation calls
   `update check` (optionally with `--open`) explicitly.
-* **Prewarming files and QuestPDF on app start** — a GUI startup optimization, not a conversion
-  feature.
+* **Prewarming files on app start** — a GUI startup optimization, not a conversion feature.
 * **GUI UI language switching** — `--language` and `config set language` control the generated
   report; CLI console messages stay English by design.
 * **Secret display** — `config list` / `config get` mask API keys; the GUI shows them in password
@@ -578,6 +574,5 @@ These GUI interactions are deliberately not ported to the command line:
 * **The console waits after a command?** That is the default: the CLI holds the window open with
   `Press any key to return to the command prompt...` so the result stays readable. Pass `--no-pause`,
   or redirect the output, to get an immediate return to the prompt.
-* **PDF rendering** requires no extra tools, the QuestPDF engine is bundled in the executable.
 * **The GUI is unaffected**: `TxtConverter.exe` without arguments still opens the window, including the
   drag & drop, AI Smart Select and all settings dialogs.
