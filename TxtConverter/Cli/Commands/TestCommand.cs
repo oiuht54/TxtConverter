@@ -22,7 +22,8 @@ namespace TxtConverter.Cli.Commands;
 /// merged file and glob selection.
 /// No network access and no telemetry unless --online is passed.
 /// </summary>
-internal sealed class TestCommand : CliCommand {
+internal sealed class TestCommand : CliCommand
+{
     public override string Name => "test";
     public override string Summary => "Verify the CLI and the conversion pipeline (self test)";
     public override string Usage => "test [options]";
@@ -32,22 +33,22 @@ internal sealed class TestCommand : CliCommand {
         "no network request is made.\n\n" +
         "Exit code 0 means every check passed.";
 
-    public override IReadOnlyList<OptionDef> Options => new List<OptionDef> {
+    public override IReadOnlyList<OptionDef> Options => new List<OptionDef>
+    {
         new OptionDef { Name = "keep", TakesValue = false, Description = "Keep the temporary sample project for inspection" },
         new OptionDef { Name = "online", TakesValue = false, Description = "Also run checks that need internet access (GitHub release check)" }
     };
 
     private sealed record CheckResult(string Name, string Status, string Detail);
-
     private const string StatusPass = "PASS";
     private const string StatusFail = "FAIL";
     private const string StatusSkip = "SKIP";
 
-    public override async Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
+    public override async Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx)
+    {
         EnsureNoExtraArgs(args, 0);
         bool online = args.Flag("online") == true;
         bool keep = args.Flag("keep") == true;
-
         Services.TelemetryService.Instance.Suppress = true;
         string fixtureRoot = Path.Combine(Path.GetTempPath(), "TxtConverterCliTest_" + Guid.NewGuid().ToString("N")[..8]);
         var results = new List<CheckResult>();
@@ -58,12 +59,12 @@ internal sealed class TestCommand : CliCommand {
         ctx.Log.Detail("Telemetry is disabled for this command.");
         ctx.Log.Line("");
 
-        try {
+        try
+        {
             results.Add(CheckRuntime());
             results.Add(CheckSettings());
             results.Add(CheckLocalization());
             results.Add(CheckPresets());
-
             CreateFixture(fixtureRoot);
             results.Add(CheckAutoDetect(fixtureRoot));
             results.Add(CheckScan(fixtureRoot));
@@ -90,15 +91,19 @@ internal sealed class TestCommand : CliCommand {
                 ? await CheckOnlineAsync(ctx)
                 : new CheckResult("update-check", StatusSkip, "network checks disabled (use --online)"));
         }
-        catch (Exception ex) {
+        catch (Exception ex)
+        {
             results.Add(new CheckResult("test-runner", StatusFail, ex.Message));
         }
-        finally {
+        finally
+        {
             stopwatch.Stop();
-            if (keep) {
+            if (keep)
+            {
                 ctx.Log.Detail($"Sample project kept at: {fixtureRoot}");
             }
-            else {
+            else
+            {
                 TryDeleteDirectory(fixtureRoot);
             }
         }
@@ -108,13 +113,14 @@ internal sealed class TestCommand : CliCommand {
     }
 
     // ---------------------------------------------------------------- checks
-
-    private static CheckResult CheckRuntime() {
+    private static CheckResult CheckRuntime()
+    {
         string detail = $"{RuntimeInformation.FrameworkDescription} ({RuntimeInformation.RuntimeIdentifier ?? "portable"})";
         return new CheckResult("runtime", StatusPass, detail);
     }
 
-    private static CheckResult CheckSettings() {
+    private static CheckResult CheckSettings()
+    {
         var prefs = PreferenceManager.Instance;
         string language = prefs.GetLanguage();
         if (language is not (ProjectConstants.LangEn or ProjectConstants.LangRu))
@@ -122,10 +128,12 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("settings", StatusPass, prefs.SettingsPath);
     }
 
-    private static CheckResult CheckLocalization() {
+    private static CheckResult CheckLocalization()
+    {
         var manager = LanguageManager.Instance;
         string original = PreferenceManager.Instance.GetLanguage();
-        try {
+        try
+        {
             manager.SetLanguage(ProjectConstants.LangEn, persist: false);
             string english = manager.GetString("report_structure_header");
             if (english.StartsWith("!") || string.IsNullOrWhiteSpace(english))
@@ -141,12 +149,14 @@ internal sealed class TestCommand : CliCommand {
 
             return new CheckResult("localization", StatusPass, "en + ru resource dictionaries loaded");
         }
-        finally {
+        finally
+        {
             manager.SetLanguage(original, persist: false);
         }
     }
 
-    private static CheckResult CheckPresets() {
+    private static CheckResult CheckPresets()
+    {
         var presets = PresetManager.Instance;
         int count = presets.GetPresetNames().Count();
         if (count == 0) return new CheckResult("presets", StatusFail, "no presets loaded");
@@ -161,14 +171,16 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("presets", StatusPass, $"{count} presets ({custom} custom)");
     }
 
-    private static CheckResult CheckAutoDetect(string root) {
+    private static CheckResult CheckAutoDetect(string root)
+    {
         string? detected = PresetManager.Instance.AutoDetectPreset(root);
         return detected == "Godot Engine"
             ? new CheckResult("auto-detect", StatusPass, "project.godot detected as 'Godot Engine'")
             : new CheckResult("auto-detect", StatusFail, $"expected 'Godot Engine', got '{detected ?? "nothing"}'");
     }
 
-    private static CheckResult CheckScan(string root) {
+    private static CheckResult CheckScan(string root)
+    {
         var scanner = new FileScanner(
             SplitPresetList(PresetManager.Instance.GetExtensionsFor("Godot Engine")),
             SplitPresetList(PresetManager.Instance.GetIgnoredFoldersFor("Godot Engine")));
@@ -185,7 +197,8 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("scan", StatusPass, $"{files.Count} files matched the preset");
     }
 
-    private static CheckResult CheckMarkdownFiltering(string root) {
+    private static CheckResult CheckMarkdownFiltering(string root)
+    {
         var scanner = new FileScanner(
             new List<string> { "gd" },
             new List<string> { ProjectConstants.OutputDirName, ".godot" });
@@ -200,7 +213,8 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("markdown-filter", StatusPass, ".md files strictly obey extension filter");
     }
 
-    private static CheckResult CheckCompression(string root) {
+    private static CheckResult CheckCompression(string root)
+    {
         string sample = Path.Combine(root, "scripts", "sample.gd");
         string processedDisabled = new FileContentProcessor(CompressionOptions.Disabled).ReadAndProcess(sample);
         string processedDefault = new FileContentProcessor(CompressionOptions.DefaultMax).ReadAndProcess(sample);
@@ -222,14 +236,18 @@ internal sealed class TestCommand : CliCommand {
         string scene = Path.Combine(root, "scenes", "repeated.tscn");
         string sceneNone = new FileContentProcessor(CompressionOptions.Disabled).ReadAndProcess(scene);
         string sceneMax = new FileContentProcessor(CompressionOptions.DefaultMax).ReadAndProcess(scene);
+
         if (!sceneMax.Contains("@Group(3)", StringComparison.Ordinal))
             return new CheckResult("compression", StatusFail, "DefaultMax did not group repeated sibling nodes with @Group(3)");
         if (sceneMax.Contains("@Repeated(", StringComparison.Ordinal) || sceneMax.Contains("\"null\"", StringComparison.Ordinal))
             return new CheckResult("compression", StatusFail, "scene optimizer emitted legacy @Repeated or \"null\" artifact");
-        foreach (string expectedToken in new[] { "Tile1", "Tile2", "Tile3", "[0,0]", "[16,0]", "[32,0]" }) {
+
+        foreach (string expectedToken in new[] { "Tile1", "Tile2", "Tile3", "[0,0]", "[16,0]", "[32,0]" })
+        {
             if (!sceneMax.Contains(expectedToken, StringComparison.Ordinal))
                 return new CheckResult("compression", StatusFail, $"grouped scene omitted '{expectedToken}'");
         }
+
         if (sceneMax.Length >= sceneNone.Length)
             return new CheckResult("compression", StatusFail, "compressed scene was not smaller than raw scene");
 
@@ -237,7 +255,8 @@ internal sealed class TestCommand : CliCommand {
             $"gd off {processedDisabled.Length}B / ws {processedDefault.Length}B / -comments {processedNoComments.Length}B, tscn {sceneNone.Length}B -> {sceneMax.Length}B");
     }
 
-    private static CheckResult CheckGodotSceneAstFixes() {
+    private static CheckResult CheckGodotSceneAstFixes()
+    {
         const string richTscn =
             "[gd_scene load_steps=6 format=3]\n\n" +
             "[ext_resource type=\"PackedScene\" path=\"res://assets/brute.glb\" id=\"ext1\"]\n" +
@@ -249,6 +268,7 @@ internal sealed class TestCommand : CliCommand {
             "[sub_resource type=\"ConcavePolygonShape3D\" id=\"shape1\"]\n" +
             "data = PackedVector3Array(0, 0, 0, 1, 0, 0, 0, 1, 0)\n\n" +
             "[sub_resource type=\"ArrayMesh\" id=\"mesh1\"]\n" +
+            "resource_name = \"SingleUseDetailedMesh_WithLongCanonicalMatExpansion_0123456789_0123456789_0123456789_0123456789\"\n" +
             "shadow_mesh = SubResource(\"mat1\")\n" +
             "_surfaces = [{\n" +
             "\"material\": SubResource(\"mat1\"),\n" +
@@ -277,14 +297,14 @@ internal sealed class TestCommand : CliCommand {
             "[node name=\"ImplicitCol\" type=\"CollisionShape3D\" parent=\"ImportedRoot/ImplicitMesh\"]\n" +
             "shape = SubResource(\"shape1\")\n" +
             "raw_blob = PackedByteArray(\"AAAAAP//\")\n\n" +
-            "[node name=\"Sign\" type=\"Label3D\" parent=\".\"]\n" +
-            "text = \"BIO\n" +
-            "HEART\"\n\n" +
-            "[node name=\"RigSkeleton\" type=\"Skeleton3D\" parent=\".\"]\n" +
+            "[node name=\"Skeleton3D\" parent=\"ImportedRoot\"]\n" +
             "bones/0/enabled = true\n" +
             "bones/0/position = Vector3(0, 1, 0)\n" +
             "bones/0/rotation = Quaternion(0, 0, 0, 1)\n" +
             "bones/0/scale = Vector3(1, 1, 1)\n\n" +
+            "[node name=\"Sign\" type=\"Label3D\" parent=\".\"]\n" +
+            "text = \"BIO\n" +
+            "HEART\"\n\n" +
             "[node name=\"AnimPlayer\" type=\"AnimationPlayer\" parent=\".\"]\n" +
             "libraries = {\n" +
             "&\"\": SubResource(\"anim_lib1\")\n" +
@@ -293,15 +313,13 @@ internal sealed class TestCommand : CliCommand {
             "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0)\n\n" +
             "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"VatA\"]\n" +
             "material_override = SubResource(\"mat1\")\n\n" +
-            "[node name=\"StaticBody3D\" type=\"StaticBody3D\" parent=\"VatA\"]\n\n" +
-            "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\"VatA/StaticBody3D\"]\n" +
+            "[node name=\"CollisionShape3D\" parent=\"VatA/Body/StaticBody3D\"]\n" +
             "shape = SubResource(\"shape1\")\n\n" +
             "[node name=\"VatB\" parent=\".\" instance=ExtResource(\"ext1\")]\n" +
             "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 0)\n\n" +
             "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"VatB\"]\n" +
             "material_override = SubResource(\"mat1\")\n\n" +
-            "[node name=\"StaticBody3D\" type=\"StaticBody3D\" parent=\"VatB\"]\n\n" +
-            "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\"VatB/StaticBody3D\"]\n" +
+            "[node name=\"CollisionShape3D\" parent=\"VatB/Body/StaticBody3D\"]\n" +
             "shape = SubResource(\"shape1\")\n";
 
         string withBlobs = new FileContentProcessor(CompressionOptions.DefaultMax).ProcessContent(richTscn, "rich.tscn");
@@ -311,24 +329,36 @@ internal sealed class TestCommand : CliCommand {
             !withBlobs.Contains("res://assets/brute.glb", StringComparison.Ordinal) ||
             !withBlobs.Contains("res://src/enemies/brute.gd", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "missing [ext] resource mapping");
+
         if (!withBlobs.Contains("[defs]", StringComparison.Ordinal) ||
             !withBlobs.Contains("$D0 = StdMat{albedo_color:[1,0,0,1]}", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "identical StandardMaterial3D SubResources were not deduplicated into $D0");
+
         if (withBlobs.Contains("$D1 = StdMat", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "duplicate StandardMaterial3D emitted second definition $D1");
+
+        if (!withBlobs.Contains("mesh:ArrayMesh{", StringComparison.Ordinal) ||
+            withBlobs.Contains(" = ArrayMesh{", StringComparison.Ordinal))
+            return new CheckResult("godot-ast", StatusFail, "single-use stripped ArrayMesh should be inlined on VisualA and not hoisted into [defs]");
+
         if (!withBlobs.Contains("<Vec3[3]>", StringComparison.Ordinal) ||
             !withBlobs.Contains("<Bytes:", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "geometry blobs were not elided when StripGeometryBlobs=true");
+
         if (!keepBlobs.Contains("PackedVector3Array", StringComparison.Ordinal) ||
             !keepBlobs.Contains("PackedByteArray", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "raw Packed*Array blobs were lost when StripGeometryBlobs=false");
+
         if (!withBlobs.Contains("surfaces:1", StringComparison.Ordinal) ||
             withBlobs.Contains("shadow_mesh:", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "ArrayMesh shadow_mesh/_surfaces compaction failed");
+
         if (!withBlobs.Contains("text:\"BIO\\nHEART\"", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "multiline quoted property was truncated");
+
         if (withBlobs.Contains("\"null\"", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "instanced node rendered as \"null\"");
+
         if (!withBlobs.Contains("pos:[1,2,3]", StringComparison.Ordinal) ||
             !withBlobs.Contains("rot:[0,180,0]", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "Transform3D failed to extract pos:[1,2,3] and rot:[0,180,0]");
@@ -350,7 +380,7 @@ internal sealed class TestCommand : CliCommand {
             withBlobs.Contains("bones/0/enabled", StringComparison.Ordinal) ||
             withBlobs.Contains("bones/0/rotation", StringComparison.Ordinal) ||
             withBlobs.Contains("bones/0/scale", StringComparison.Ordinal))
-            return new CheckResult("godot-ast", StatusFail, "Skeleton3D default bone properties were not elided properly");
+            return new CheckResult("godot-ast", StatusFail, "Skeleton3D default bone properties were not elided properly when type is omitted");
 
         if (!withBlobs.Contains("Animation{name:\"attack\", len:0.6, tracks:2}", StringComparison.Ordinal) ||
             withBlobs.Contains("tracks/0/type", StringComparison.Ordinal))
@@ -365,20 +395,24 @@ internal sealed class TestCommand : CliCommand {
             !groupTail.Contains("VatB @ pos:[14,0,0]", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "@Group(2) omitted VatA or VatB names/positions");
 
-        int firstChildrenIdx = groupTail.IndexOf("children: [", StringComparison.Ordinal);
-        int secondChildrenIdx = firstChildrenIdx >= 0
-            ? groupTail.IndexOf("children: [", firstChildrenIdx + 1, StringComparison.Ordinal)
-            : -1;
-        if (firstChildrenIdx < 0 || secondChildrenIdx >= 0)
-            return new CheckResult("godot-ast", StatusFail, "@Group(2) should emit 'children: [' exactly once");
+        int childrenBlockCount = 0;
+        int searchIdx = 0;
+        while ((searchIdx = groupTail.IndexOf("children: [", searchIdx, StringComparison.Ordinal)) >= 0)
+        {
+            childrenBlockCount++;
+            searchIdx += "children: [".Length;
+        }
+        if (childrenBlockCount != 2)
+            return new CheckResult("godot-ast", StatusFail, $"expected 2 'children: [' blocks inside @Group(2) (group + Body), got {childrenBlockCount}");
 
-        if (!lines.Any(l => l.Contains("StaticBody3D { CollisionShape3D", StringComparison.Ordinal)))
-            return new CheckResult("godot-ast", StatusFail, "StaticBody3D { CollisionShape3D } was not compacted onto a single line");
+        if (!lines.Any(l => l.Contains("StaticBody3D { CollisionShape3D { shape:", StringComparison.Ordinal)))
+            return new CheckResult("godot-ast", StatusFail, "StaticBody3D { CollisionShape3D { shape: was not compacted onto a single line");
 
-        return new CheckResult("godot-ast", StatusPass, "[ext], [defs] dedup, blob/bone/anim elision, subtree @Group(2), Transform3D & hierarchy verified");
+        return new CheckResult("godot-ast", StatusPass, "[ext], [defs] dedup, inline ArrayMesh, Skeleton3D override, implicit StaticBody3D, @Group(2) & hierarchy verified");
     }
 
-    private static CheckResult CheckCommentAndWhitespaceSafety() {
+    private static CheckResult CheckCommentAndWhitespaceSafety()
+    {
         const string pySource =
             "\"\"\"Module docstring\n" +
             "line 2\"\"\"\n" +
@@ -435,7 +469,8 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("code-compressors", StatusPass, "Python docstrings/triple-quotes/indents and C-style #define/URL safety verified");
     }
 
-    private static CheckResult CheckJsonAndProjectCompaction() {
+    private static CheckResult CheckJsonAndProjectCompaction()
+    {
         string stringListItems = string.Join(",\n", Enumerable.Range(1, 20).Select(i => $"    \"item_{i:000}\""));
         string jsonInput =
             "{\n" +
@@ -468,7 +503,8 @@ internal sealed class TestCommand : CliCommand {
         if (jsonOut.Split('\n').Length >= 24)
             return new CheckResult("json-godot-cfg", StatusFail, $"JsonCompressor did not pack primitive string_list rows (lines={jsonOut.Split('\n').Length})");
 
-        try {
+        try
+        {
             using var parsed = JsonDocument.Parse(jsonOut);
             if (parsed.RootElement.GetProperty("name").GetString() != "TxtConverter" ||
                 parsed.RootElement.GetProperty("nested").GetProperty("deep").GetProperty("c").GetInt32() != 30)
@@ -479,13 +515,15 @@ internal sealed class TestCommand : CliCommand {
                 return new CheckResult("json-godot-cfg", StatusFail, $"expected 20 items in string_list, got {stringListProp.GetArrayLength()}");
 
             int idx = 1;
-            foreach (JsonElement item in stringListProp.EnumerateArray()) {
+            foreach (JsonElement item in stringListProp.EnumerateArray())
+            {
                 if (item.GetString() != $"item_{idx:000}")
                     return new CheckResult("json-godot-cfg", StatusFail, $"string_list item mismatch at index {idx}");
                 idx++;
             }
         }
-        catch (Exception ex) {
+        catch (Exception ex)
+        {
             return new CheckResult("json-godot-cfg", StatusFail, "JsonCompressor produced invalid JSON: " + ex.Message);
         }
 
@@ -501,6 +539,7 @@ internal sealed class TestCommand : CliCommand {
             "\"deadzone\":0.2,\n" +
             "\"events\":[Object(InputEventKey,\"physical_keycode\":4194336)]\n" +
             "}\n";
+
         string godotCfgOut = GodotProjectCompressor.Compact(projectGodotInput, compactWhitespace: true, stripComments: true);
         if (!godotCfgOut.Contains("Key(87/W)", StringComparison.Ordinal))
             return new CheckResult("json-godot-cfg", StatusFail, "GodotProjectCompressor did not compact InputEventKey to Key(87/W)");
@@ -514,8 +553,10 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("json-godot-cfg", StatusPass, $"JSON {jsonInput.Length}B -> {jsonOut.Length}B lossless, project.godot Key(87/W) & Key(F5)");
     }
 
-    private static CheckResult CheckGlobs() {
-        var cases = new (string Pattern, string Path, bool Expected)[] {
+    private static CheckResult CheckGlobs()
+    {
+        var cases = new (string Pattern, string Path, bool Expected)[]
+        {
             ("*.gd", "scripts/player.gd", true),
             ("*.gd", "scenes/main.tscn", false),
             ("scripts/**", "scripts/enemy.gd", true),
@@ -524,20 +565,24 @@ internal sealed class TestCommand : CliCommand {
             ("vendor/", "vendor/ThirdParty.cs", true),
             ("*.gd", "README.md", false)
         };
+
         var wrong = cases
             .Where(c => GlobMatcher.IsMatch(c.Path, c.Pattern) != c.Expected)
             .Select(c => c.Pattern + " vs " + c.Path)
             .ToList();
+
         return wrong.Count == 0
             ? new CheckResult("glob-matching", StatusPass, $"{cases.Length} patterns verified")
             : new CheckResult("glob-matching", StatusFail, "mismatch: " + string.Join("; ", wrong));
     }
 
-    private static CheckResult CheckExclusions() {
+    private static CheckResult CheckExclusions()
+    {
         string merged = ProjectResolver.MergeExclusions(
             "preset_file.cs,vendor/",
             new[] { "src/old_api/", "vendor/" },
             "global_stub.cs");
+
         var values = merged.Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(v => v.Trim())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -548,105 +593,130 @@ internal sealed class TestCommand : CliCommand {
             return new CheckResult("exclusions", StatusFail, "missing: " + string.Join(", ", missing));
         if (values.Count != expected.Length)
             return new CheckResult("exclusions", StatusFail, $"unexpected duplicate entries ({merged})");
+
         return new CheckResult("exclusions", StatusPass, "preset + --exclude + global rules merged");
     }
 
-    private static CheckResult CheckPresetsShow(CliContext ctx) {
+    private static CheckResult CheckPresetsShow(CliContext ctx)
+    {
         var command = new PresetsCommand();
         ParsedArgs args = CommandLineParser.Parse(
             new[] { "show", "__self_test_missing_preset__" },
             command.BuildOptionSet());
+
         bool previousQuiet = ctx.Log.Quiet;
         ctx.Log.Quiet = true;
-        try {
+        try
+        {
             command.ExecuteAsync(args, ctx).GetAwaiter().GetResult();
             return new CheckResult("presets-show", StatusFail, "unknown preset was accepted");
         }
-        catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound) {
+        catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound)
+        {
             return new CheckResult("presets-show", StatusPass, "unknown preset returns exit code 4");
         }
-        catch (Exception ex) {
+        catch (Exception ex)
+        {
             return new CheckResult("presets-show", StatusFail, ex.Message);
         }
-        finally {
+        finally
+        {
             ctx.Log.Quiet = previousQuiet;
         }
     }
 
-    private static CheckResult CheckUpdateOptions() {
+    private static CheckResult CheckUpdateOptions()
+    {
         var command = new UpdateCommand();
         ParsedArgs args = CommandLineParser.Parse(new[] { "check", "--open" }, command.BuildOptionSet());
         if (args.Flag("open") != true)
             return new CheckResult("update-options", StatusFail, "--open was not parsed");
+
         return new CheckResult("update-options", StatusPass, "update check --open is accepted");
     }
 
-    private static CheckResult CheckNoAiFeature() {
+    private static CheckResult CheckNoAiFeature()
+    {
         if (CliLauncher.Commands.Any(c => c.Name.Equals("ai", StringComparison.OrdinalIgnoreCase)))
             return new CheckResult("no-ai-feature", StatusFail, "'ai' command is still registered");
 
         var convertOptions = new ConvertCommand().BuildOptionSet();
         string[] removedConvertFlags = { "ai-task", "ai-model", "ai-budget", "ai-system-prompt", "debug" };
-        foreach (string name in removedConvertFlags) {
+        foreach (string name in removedConvertFlags)
+        {
             if (convertOptions.TryGet(name, out _))
                 return new CheckResult("no-ai-feature", StatusFail, $"convert command still declares --{name}");
         }
 
-        string[][] rejectedConvertArgs = {
+        string[][] rejectedConvertArgs =
+        {
             new[] { "--ai-task", "test" },
             new[] { "--ai-model", "m" },
             new[] { "--ai-budget", "100" },
             new[] { "--ai-system-prompt", "p.txt" },
             new[] { "--debug" }
         };
-        foreach (string[] argv in rejectedConvertArgs) {
-            try {
+        foreach (string[] argv in rejectedConvertArgs)
+        {
+            try
+            {
                 CommandLineParser.Parse(argv, convertOptions);
                 return new CheckResult("no-ai-feature", StatusFail, $"convert accepted removed option '{string.Join(' ', argv)}'");
             }
-            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+            {
             }
         }
 
         var scanOptions = new ScanCommand().BuildOptionSet();
         string[] removedScanFlags = { "ai-task", "ai-model", "ai-budget", "ai-system-prompt" };
-        foreach (string name in removedScanFlags) {
+        foreach (string name in removedScanFlags)
+        {
             if (scanOptions.TryGet(name, out _))
                 return new CheckResult("no-ai-feature", StatusFail, $"scan command still declares --{name}");
         }
-        try {
+
+        try
+        {
             CommandLineParser.Parse(new[] { "--ai-task", "test" }, scanOptions);
             return new CheckResult("no-ai-feature", StatusFail, "scan accepted removed option '--ai-task test'");
         }
-        catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+        catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+        {
         }
 
         var configCommand = new ConfigCommand();
         var configOptions = configCommand.BuildOptionSet();
         var quietCtx = new CliContext { Log = new ConsoleLog { Quiet = true } };
-        try {
+        try
+        {
             ParsedArgs resetArgs = CommandLineParser.Parse(new[] { "reset", "ai.system-prompt" }, configOptions);
             configCommand.ExecuteAsync(resetArgs, quietCtx).GetAwaiter().GetResult();
             return new CheckResult("no-ai-feature", StatusFail, "'config reset ai.system-prompt' was accepted");
         }
-        catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+        catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+        {
         }
 
         string[] removedConfigKeys = { "ai.enabled", "nvidia.model", "custom.endpoint" };
-        foreach (string key in removedConfigKeys) {
-            try {
+        foreach (string key in removedConfigKeys)
+        {
+            try
+            {
                 ParsedArgs getArgs = CommandLineParser.Parse(new[] { "get", key }, configOptions);
                 configCommand.ExecuteAsync(getArgs, quietCtx).GetAwaiter().GetResult();
                 return new CheckResult("no-ai-feature", StatusFail, $"'config get {key}' was accepted");
             }
-            catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound) {
+            catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound)
+            {
             }
         }
 
         return new CheckResult("no-ai-feature", StatusPass, "ai command, flags, config keys and reset rejected");
     }
 
-    private static CheckResult CheckLegacySettings() {
+    private static CheckResult CheckLegacySettings()
+    {
         if (typeof(AppSettings).GetProperty("Compression") != null)
             return new CheckResult("legacy-settings", StatusFail, "removed property 'Compression' still exists on AppSettings");
 
@@ -660,6 +730,7 @@ internal sealed class TestCommand : CliCommand {
             "{\"Language\":\"ru\",\"LastPreset\":\"Godot Engine\",\"Compression\":2," +
             "\"AiEnabled\":true,\"AiProvider\":\"GoogleGemini\",\"AiApiKey\":\"c2VjcmV0\"," +
             "\"NvidiaApiKey\":\"bmlt\",\"CustomOpenAiEndpoint\":\"http://localhost:11434/v1\"}";
+
         AppSettings loaded = PreferenceManager.DeserializeSettings(legacyJson);
         if (loaded.Language != "ru" || loaded.LastPreset != "Godot Engine")
             return new CheckResult("legacy-settings", StatusFail, "retained settings properties did not deserialize accurately");
@@ -667,7 +738,8 @@ internal sealed class TestCommand : CliCommand {
             !loaded.StripGeometryBlobs || !loaded.CompactJson || loaded.StripComments)
             return new CheckResult("legacy-settings", StatusFail, "legacy 'Compression: 2' did not migrate to expected CompressionOptions defaults");
 
-        string[] removedProps = {
+        string[] removedProps =
+        {
             "Compression", "AiEnabled", "AiProvider", "AiApiKey", "AiModel", "AiSystemPrompt",
             "NvidiaApiKey", "CustomOpenAiEndpoint"
         };
@@ -678,51 +750,62 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("legacy-settings", StatusPass, "legacy settings.json migration & AI cleanup verified");
     }
 
-    private static CheckResult CheckRemovedCompressionOption(string root, CliContext ctx) {
+    private static CheckResult CheckRemovedCompressionOption(string root, CliContext ctx)
+    {
         var convertCmd = new ConvertCommand();
         var convertOptions = convertCmd.BuildOptionSet();
         if (convertOptions.TryGet("compression", out _))
             return new CheckResult("no-compression-enum", StatusFail, "convert command still declares --compression");
 
-        string[][] rejectedParseArgs = {
+        string[][] rejectedParseArgs =
+        {
             new[] { "--compression", "maximum" },
             new[] { "--compression", "none" },
             new[] { "-c=maximum" }
         };
-        foreach (string[] argv in rejectedParseArgs) {
-            try {
+        foreach (string[] argv in rejectedParseArgs)
+        {
+            try
+            {
                 CommandLineParser.Parse(argv, convertOptions);
                 return new CheckResult("no-compression-enum", StatusFail, $"convert accepted removed option '{string.Join(' ', argv)}'");
             }
-            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+            {
             }
         }
 
         var quietCtx = new CliContext { Log = new ConsoleLog { Quiet = true } };
-        foreach (string[] argv in new[] { new[] { root, "-c", "maximum" }, new[] { "-c", "maximum" } }) {
-            try {
+        foreach (string[] argv in new[] { new[] { root, "-c", "maximum" }, new[] { "-c", "maximum" } })
+        {
+            try
+            {
                 ParsedArgs parsed = CommandLineParser.Parse(argv, convertOptions);
                 convertCmd.ExecuteAsync(parsed, quietCtx).GetAwaiter().GetResult();
                 return new CheckResult("no-compression-enum", StatusFail, $"convert accepted '{string.Join(' ', argv)}'");
             }
-            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+            {
             }
         }
 
         var configCmd = new ConfigCommand();
         var configOptions = configCmd.BuildOptionSet();
-        try {
+        try
+        {
             ParsedArgs parsed = CommandLineParser.Parse(new[] { "get", "compression" }, configOptions);
             configCmd.ExecuteAsync(parsed, quietCtx).GetAwaiter().GetResult();
             return new CheckResult("no-compression-enum", StatusFail, "'config get compression' was accepted");
         }
-        catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound) {
+        catch (CliException ex) when (ex.ExitCode == ExitCodes.NotFound)
+        {
         }
 
         return new CheckResult("no-compression-enum", StatusPass, "removed --compression and 'config compression' rejected");
     }
 
-    private static ResolvedProject ResolveFixture(string root, CliContext ctx) {
+    private static ResolvedProject ResolveFixture(string root, CliContext ctx)
+    {
         var args = new ParsedArgs();
         args.Positional.Add(root);
         args.AddValue("preset", "Godot Engine");
@@ -730,15 +813,18 @@ internal sealed class TestCommand : CliCommand {
 
         bool previousQuiet = ctx.Log.Quiet;
         ctx.Log.Quiet = true;
-        try {
+        try
+        {
             return ProjectResolver.ResolveAsync(args, ctx).GetAwaiter().GetResult();
         }
-        finally {
+        finally
+        {
             ctx.Log.Quiet = previousQuiet;
         }
     }
 
-    private static ConversionResult RunConversion(ResolvedProject project, CliContext ctx, CompressionOptions compression) {
+    private static ConversionResult RunConversion(ResolvedProject project, CliContext ctx, CompressionOptions compression)
+    {
         var orchestrator = new ConversionOrchestrator(
             project.RootPath,
             project.FoundFiles,
@@ -751,10 +837,12 @@ internal sealed class TestCommand : CliCommand {
 
         bool previousQuiet = ctx.Log.Quiet;
         ctx.Log.Quiet = true;
-        try {
+        try
+        {
             orchestrator.RunAsync(new Progress<double>(), new Progress<string>()).GetAwaiter().GetResult();
         }
-        finally {
+        finally
+        {
             ctx.Log.Quiet = previousQuiet;
         }
 
@@ -766,7 +854,8 @@ internal sealed class TestCommand : CliCommand {
             project);
     }
 
-    private static CheckResult CheckCompressionSelection(ResolvedProject project, CliContext ctx) {
+    private static CheckResult CheckCompressionSelection(ResolvedProject project, CliContext ctx)
+    {
         var disabled = RunConversion(project, ctx, CompressionOptions.Disabled);
         long disabledSize = new FileInfo(disabled.MergedFile).Length;
         string disabledContent = File.ReadAllText(disabled.MergedFile);
@@ -794,7 +883,8 @@ internal sealed class TestCommand : CliCommand {
             $"disabled {disabledSize / 1024} KB vs compressed {maxSize / 1024} KB (Godot AST optimizer applied)");
     }
 
-    private static CheckResult CheckMerged(ConversionResult conversion) {
+    private static CheckResult CheckMerged(ConversionResult conversion)
+    {
         if (!File.Exists(conversion.MergedFile))
             return new CheckResult("convert-merged", StatusFail, "merged file was not created");
 
@@ -825,7 +915,8 @@ internal sealed class TestCommand : CliCommand {
             $"{Path.GetFileName(conversion.MergedFile)} ({new FileInfo(conversion.MergedFile).Length} B) + {perFile} txt files");
     }
 
-    private static CheckResult CheckTextOnlyOutput(ConversionResult conversion) {
+    private static CheckResult CheckTextOnlyOutput(ConversionResult conversion)
+    {
         string[] pdfFiles = Directory.GetFiles(conversion.OutputDir, "*.pdf", SearchOption.AllDirectories);
         if (pdfFiles.Length > 0)
             return new CheckResult("text-only-output", StatusFail, "unexpected PDF generated: " + Path.GetFileName(pdfFiles[0]));
@@ -834,19 +925,24 @@ internal sealed class TestCommand : CliCommand {
         if (optionSet.TryGet("pdf", out _) || optionSet.TryGet("pdf-mode", out _))
             return new CheckResult("text-only-output", StatusFail, "convert command still declares --pdf or --pdf-mode");
 
-        string[][] rejectedOptions = {
+        string[][] rejectedOptions =
+        {
             new[] { "--pdf" },
             new[] { "--no-pdf" },
             new[] { "--pdf-mode", "standard" }
         };
-        foreach (string[] argv in rejectedOptions) {
-            try {
+        foreach (string[] argv in rejectedOptions)
+        {
+            try
+            {
                 CommandLineParser.Parse(argv, optionSet);
                 return new CheckResult("text-only-output", StatusFail, $"removed option '{string.Join(' ', argv)}' was accepted");
             }
-            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError) {
+            catch (CliException ex) when (ex.ExitCode == ExitCodes.UsageError)
+            {
             }
-            catch (Exception ex) {
+            catch (Exception ex)
+            {
                 return new CheckResult("text-only-output", StatusFail, $"unexpected error for '{string.Join(' ', argv)}': {ex.Message}");
             }
         }
@@ -854,27 +950,30 @@ internal sealed class TestCommand : CliCommand {
         return new CheckResult("text-only-output", StatusPass, "no PDF output created and --pdf/--pdf-mode options rejected");
     }
 
-    private static async Task<CheckResult> CheckOnlineAsync(CliContext ctx) {
-        try {
+    private static async Task<CheckResult> CheckOnlineAsync(CliContext ctx)
+    {
+        try
+        {
             UpdateCheckResult result = await UpdateCheckerService.Instance.CheckForUpdatesDetailedAsync();
             if (!result.Success)
                 return new CheckResult("update-check", StatusFail, result.ErrorMessage);
             string latest = result.Release?.TagName ?? ProjectConstants.CurrentVersion;
             return new CheckResult("update-check", StatusPass, $"current {ProjectConstants.CurrentVersion}, latest {latest}");
         }
-        catch (Exception ex) {
+        catch (Exception ex)
+        {
             return new CheckResult("update-check", StatusFail, ex.Message);
         }
     }
 
     // ---------------------------------------------------------------- fixture
-
     private sealed record ConversionResult(
         string OutputDir,
         string MergedFile,
         ResolvedProject Project);
 
-    private static void CreateFixture(string root) {
+    private static void CreateFixture(string root)
+    {
         Directory.CreateDirectory(Path.Combine(root, "scripts"));
         Directory.CreateDirectory(Path.Combine(root, "scenes"));
         Directory.CreateDirectory(Path.Combine(root, "vendor"));
@@ -908,11 +1007,14 @@ internal sealed class TestCommand : CliCommand {
         File.WriteAllText(Path.Combine(root, ".godot", "cache", "ignored.gd"), "var ignored = true\n");
     }
 
-    private static void TryDeleteDirectory(string path) {
-        try {
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
             if (Directory.Exists(path)) Directory.Delete(path, true);
         }
-        catch {
+        catch
+        {
         }
     }
 
@@ -922,21 +1024,24 @@ internal sealed class TestCommand : CliCommand {
             : csv.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
 
     // ---------------------------------------------------------------- output
-
-    private void PrintResults(List<CheckResult> results, CliContext ctx) {
+    private void PrintResults(List<CheckResult> results, CliContext ctx)
+    {
         int passed = results.Count(r => r.Status == StatusPass);
         int failed = results.Count(r => r.Status == StatusFail);
         int skipped = results.Count(r => r.Status == StatusSkip);
 
-        if (ctx.Json) {
-            ctx.Log.EmitJson(new Dictionary<string, object?> {
+        if (ctx.Json)
+        {
+            ctx.Log.EmitJson(new Dictionary<string, object?>
+            {
                 { "ok", failed == 0 },
                 { "command", "test" },
                 { "version", ProjectConstants.CurrentVersion },
                 { "passed", passed },
                 { "failed", failed },
                 { "skipped", skipped },
-                { "checks", results.Select(r => (object)new Dictionary<string, object?> {
+                { "checks", results.Select(r => (object)new Dictionary<string, object?>
+                {
                     { "name", r.Name }, { "status", r.Status }, { "detail", r.Detail }
                 }).ToList() }
             });
@@ -944,7 +1049,8 @@ internal sealed class TestCommand : CliCommand {
         }
 
         int width = results.Count == 0 ? 8 : results.Max(r => r.Name.Length);
-        foreach (CheckResult result in results) {
+        foreach (CheckResult result in results)
+        {
             string tag = "[" + result.Status + "]";
             if (result.Status == StatusPass) ctx.Log.Success($"  {tag,-6} {result.Name.PadRight(width)}  {result.Detail}");
             else if (result.Status == StatusSkip) ctx.Log.Detail($"  {tag,-6} {result.Name.PadRight(width)}  {result.Detail}");
