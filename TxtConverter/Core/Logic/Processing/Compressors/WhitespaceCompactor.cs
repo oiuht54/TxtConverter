@@ -40,7 +40,7 @@ public static class WhitespaceCompactor {
         FileCategory category = Classify(ext);
 
         return category switch {
-            FileCategory.IndentSensitive => CompactIndentSensitive(normalized),
+            FileCategory.IndentSensitive => CompactIndentSensitive(normalized, ext),
             FileCategory.BraceCode => CompactBraceCode(normalized, ext),
             FileCategory.Markup => CompactMarkup(normalized),
             _ => CompactMarkdownOrText(normalized)
@@ -54,13 +54,23 @@ public static class WhitespaceCompactor {
         return FileCategory.MarkdownOrText;
     }
 
-    private static string CompactIndentSensitive(string normalized) {
+    private static string CompactIndentSensitive(string normalized, string ext) {
+        bool isScript = ext is ".py" or ".gd";
         string[] lines = normalized.Split('\n');
         var indentStack = new Stack<int>();
         indentStack.Push(0);
-
         var output = new List<string>(lines.Length);
+        bool inTripleQuote = false;
+        char tripleQuoteChar = '\0';
+
         foreach (string rawLine in lines) {
+            if (isScript && inTripleQuote) {
+                string preserved = rawLine.TrimEnd(' ', '\t');
+                output.Add(preserved);
+                UpdateTripleQuoteState(preserved, ref inTripleQuote, ref tripleQuoteChar);
+                continue;
+            }
+
             string trimmed = rawLine.Trim();
             if (trimmed.Length == 0) continue;
 
@@ -85,10 +95,135 @@ public static class WhitespaceCompactor {
             }
 
             int level = indentStack.Count - 1;
-            output.Add(level == 0 ? trimmed : new string(' ', level) + trimmed);
+            string body = isScript
+                ? CollapsePythonGdHorizontalSpace(trimmed, ref inTripleQuote, ref tripleQuoteChar)
+                : trimmed;
+            output.Add(level == 0 ? body : new string(' ', level) + body);
         }
 
         return string.Join("\n", output).Trim();
+    }
+
+    private static string CollapsePythonGdHorizontalSpace(string line, ref bool inTripleQuote, ref char tripleQuoteChar) {
+        var sb = new StringBuilder(line.Length);
+        int i = 0;
+        int len = line.Length;
+        bool pendingSpace = false;
+
+        while (i < len) {
+            char c = line[i];
+            if (c == ' ' || c == '\t') {
+                pendingSpace = sb.Length > 0;
+                i++;
+                continue;
+            }
+
+            if (pendingSpace) {
+                sb.Append(' ');
+                pendingSpace = false;
+            }
+
+            if (c == '#') {
+                sb.Append('#');
+                i++;
+                bool commentPendingSpace = false;
+                while (i < len) {
+                    char cc = line[i];
+                    if (cc == ' ' || cc == '\t') {
+                        commentPendingSpace = true;
+                        i++;
+                        continue;
+                    }
+                    if (commentPendingSpace) {
+                        sb.Append(' ');
+                        commentPendingSpace = false;
+                    }
+                    sb.Append(cc);
+                    i++;
+                }
+                break;
+            }
+
+            if (c == '"' || c == '\'') {
+                if (i + 2 < len && line[i + 1] == c && line[i + 2] == c) {
+                    sb.Append(c, 3);
+                    i += 3;
+                    inTripleQuote = true;
+                    tripleQuoteChar = c;
+                    i = CopyTripleQuoteUntilEndOrEol(line, i, sb, ref inTripleQuote, ref tripleQuoteChar);
+                    continue;
+                }
+
+                i = CopyQuotedToken(line, i, c, sb, allowEscapes: true);
+                continue;
+            }
+
+            sb.Append(c);
+            i++;
+        }
+
+        return sb.ToString();
+    }
+
+    private static void UpdateTripleQuoteState(string line, ref bool inTripleQuote, ref char tripleQuoteChar) {
+        int i = 0;
+        int len = line.Length;
+        while (i < len) {
+            if (inTripleQuote) {
+                i = CopyTripleQuoteUntilEndOrEol(line, i, sb: null, ref inTripleQuote, ref tripleQuoteChar);
+                continue;
+            }
+
+            char c = line[i];
+            if (c == '#') {
+                break;
+            }
+
+            if (c == '"' || c == '\'') {
+                if (i + 2 < len && line[i + 1] == c && line[i + 2] == c) {
+                    i += 3;
+                    inTripleQuote = true;
+                    tripleQuoteChar = c;
+                    i = CopyTripleQuoteUntilEndOrEol(line, i, sb: null, ref inTripleQuote, ref tripleQuoteChar);
+                    continue;
+                }
+                i = SkipQuotedToken(line, i, c, allowEscapes: true);
+                continue;
+            }
+
+            i++;
+        }
+    }
+
+    private static int CopyTripleQuoteUntilEndOrEol(
+        string line,
+        int start,
+        StringBuilder? sb,
+        ref bool inTripleQuote,
+        ref char tripleQuoteChar) {
+        int i = start;
+        int len = line.Length;
+        char q = tripleQuoteChar;
+
+        while (i < len) {
+            char c = line[i];
+            if (c == '\\' && i + 1 < len) {
+                sb?.Append(c).Append(line[i + 1]);
+                i += 2;
+                continue;
+            }
+            if (c == q && i + 2 < len && line[i + 1] == q && line[i + 2] == q) {
+                sb?.Append(q, 3);
+                i += 3;
+                inTripleQuote = false;
+                tripleQuoteChar = '\0';
+                return i;
+            }
+            sb?.Append(c);
+            i++;
+        }
+
+        return i;
     }
 
     private static string CompactBraceCode(string normalized, string ext) {
@@ -135,7 +270,6 @@ public static class WhitespaceCompactor {
         foreach (string rawLine in lines) {
             string trimmed = rawLine.Trim();
             if (trimmed.Length == 0) continue;
-
             output.Add(CollapseHorizontalSpaceOutsideQuotes(trimmed));
         }
 
@@ -166,7 +300,6 @@ public static class WhitespaceCompactor {
 
         while (i < len) {
             char c = line[i];
-
             if (c == ' ' || c == '\t') {
                 pendingSpace = sb.Length > 0;
                 i++;

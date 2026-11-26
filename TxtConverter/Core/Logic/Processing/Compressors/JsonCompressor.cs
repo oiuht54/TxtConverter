@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -37,10 +38,15 @@ public static class JsonCompressor {
         }
 
         if (element.ValueKind == JsonValueKind.Array) {
+            if (TryWritePackedPrimitiveArray(element, sb, depth)) {
+                return;
+            }
+
             sb.Append("[\n");
             int count = element.GetArrayLength();
             int index = 0;
             string childIndent = new string(' ', depth + 1);
+
             foreach (JsonElement item in element.EnumerateArray()) {
                 sb.Append(childIndent);
                 WriteElement(item, sb, depth + 1);
@@ -48,6 +54,7 @@ public static class JsonCompressor {
                 sb.Append('\n');
                 index++;
             }
+
             sb.Append(new string(' ', depth)).Append(']');
             return;
         }
@@ -56,19 +63,57 @@ public static class JsonCompressor {
             sb.Append("{\n");
             string childIndent = new string(' ', depth + 1);
             bool first = true;
+
             foreach (JsonProperty prop in element.EnumerateObject()) {
                 if (!first) sb.Append(",\n");
                 first = false;
+
                 sb.Append(childIndent)
-                  .Append(JsonSerializer.Serialize(prop.Name, StringSerializerOptions))
-                  .Append(':');
+                    .Append(JsonSerializer.Serialize(prop.Name, StringSerializerOptions))
+                    .Append(':');
                 WriteElement(prop.Value, sb, depth + 1);
             }
+
             sb.Append('\n').Append(new string(' ', depth)).Append('}');
             return;
         }
 
         sb.Append(FormatPrimitive(element));
+    }
+
+    private static bool TryWritePackedPrimitiveArray(JsonElement arrayElement, StringBuilder sb, int depth) {
+        if (arrayElement.ValueKind != JsonValueKind.Array || arrayElement.GetArrayLength() == 0) {
+            return false;
+        }
+
+        var tokens = new List<string>(arrayElement.GetArrayLength());
+        foreach (JsonElement item in arrayElement.EnumerateArray()) {
+            if (!IsPrimitive(item)) {
+                return false;
+            }
+            tokens.Add(FormatPrimitive(item));
+        }
+
+        const int PackedLineLimit = 120;
+        string childIndent = new string(' ', depth + 1);
+        sb.Append("[\n").Append(childIndent);
+        int currentLineLen = childIndent.Length;
+        int itemsOnLine = 0;
+
+        for (int i = 0; i < tokens.Count; i++) {
+            string piece = i < tokens.Count - 1 ? tokens[i] + "," : tokens[i];
+            if (itemsOnLine > 0 && currentLineLen + piece.Length > PackedLineLimit) {
+                sb.Append('\n').Append(childIndent);
+                currentLineLen = childIndent.Length;
+                itemsOnLine = 0;
+            }
+            sb.Append(piece);
+            currentLineLen += piece.Length;
+            itemsOnLine++;
+        }
+
+        sb.Append('\n').Append(new string(' ', depth)).Append(']');
+        return true;
     }
 
     private static bool TryFormatInline(JsonElement element, out string inlineText) {
@@ -149,7 +194,7 @@ public static class JsonCompressor {
     }
 
     private static bool TryFormatTinyNumberArray(JsonElement element, out string inlineText) {
-        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() > 3) {
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() > 4) {
             inlineText = string.Empty;
             return false;
         }
@@ -172,10 +217,10 @@ public static class JsonCompressor {
 
     private static bool IsPrimitive(JsonElement element) =>
         element.ValueKind is JsonValueKind.String
-            or JsonValueKind.Number
-            or JsonValueKind.True
-            or JsonValueKind.False
-            or JsonValueKind.Null;
+        or JsonValueKind.Number
+        or JsonValueKind.True
+        or JsonValueKind.False
+        or JsonValueKind.Null;
 
     private static string FormatPrimitive(JsonElement element) {
         if (element.ValueKind == JsonValueKind.String) {

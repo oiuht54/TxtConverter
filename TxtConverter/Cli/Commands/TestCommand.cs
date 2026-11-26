@@ -38,6 +38,7 @@ internal sealed class TestCommand : CliCommand {
     };
 
     private sealed record CheckResult(string Name, string Status, string Detail);
+
     private const string StatusPass = "PASS";
     private const string StatusFail = "FAIL";
     private const string StatusSkip = "SKIP";
@@ -62,6 +63,7 @@ internal sealed class TestCommand : CliCommand {
             results.Add(CheckSettings());
             results.Add(CheckLocalization());
             results.Add(CheckPresets());
+
             CreateFixture(fixtureRoot);
             results.Add(CheckAutoDetect(fixtureRoot));
             results.Add(CheckScan(fixtureRoot));
@@ -83,6 +85,7 @@ internal sealed class TestCommand : CliCommand {
             results.Add(CheckMerged(convert));
             results.Add(CheckTextOnlyOutput(convert));
             results.Add(CheckCompressionSelection(project, ctx));
+
             results.Add(online
                 ? await CheckOnlineAsync(ctx)
                 : new CheckResult("update-check", StatusSkip, "network checks disabled (use --online)"));
@@ -105,6 +108,7 @@ internal sealed class TestCommand : CliCommand {
     }
 
     // ---------------------------------------------------------------- checks
+
     private static CheckResult CheckRuntime() {
         string detail = $"{RuntimeInformation.FrameworkDescription} ({RuntimeInformation.RuntimeIdentifier ?? "portable"})";
         return new CheckResult("runtime", StatusPass, detail);
@@ -148,9 +152,11 @@ internal sealed class TestCommand : CliCommand {
         if (count == 0) return new CheckResult("presets", StatusFail, "no presets loaded");
         if (!presets.IsPresetBuiltIn("Godot Engine"))
             return new CheckResult("presets", StatusFail, "built-in preset 'Godot Engine' is missing");
+
         string gdExts = presets.GetExtensionsFor("Godot Engine");
         if (!gdExts.Contains("gd") || !gdExts.Contains("md"))
             return new CheckResult("presets", StatusFail, "Godot Engine preset extensions missing expected entries");
+
         int custom = presets.GetPresetNames().Count(name => !presets.IsPresetBuiltIn(name));
         return new CheckResult("presets", StatusPass, $"{count} presets ({custom} custom)");
     }
@@ -248,6 +254,16 @@ internal sealed class TestCommand : CliCommand {
             "\"material\": SubResource(\"mat1\"),\n" +
             "\"vertex_data\": PackedByteArray(\"AAAAAP//\")\n" +
             "}]\n\n" +
+            "[sub_resource type=\"Animation\" id=\"anim1\"]\n" +
+            "resource_name = \"attack\"\n" +
+            "length = 0.6\n" +
+            "tracks/0/type = \"value\"\n" +
+            "tracks/0/path = NodePath(\"Enemy:position\")\n" +
+            "tracks/1/type = \"method\"\n\n" +
+            "[sub_resource type=\"AnimationLibrary\" id=\"anim_lib1\"]\n" +
+            "_data = {\n" +
+            "&\"attack\": SubResource(\"anim1\")\n" +
+            "}\n\n" +
             "[node name=\"Main\" type=\"Node3D\"]\n\n" +
             "[node name=\"Enemy\" parent=\".\" instance=ExtResource(\"ext1\")]\n" +
             "transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 1, 2, 3)\n" +
@@ -263,7 +279,30 @@ internal sealed class TestCommand : CliCommand {
             "raw_blob = PackedByteArray(\"AAAAAP//\")\n\n" +
             "[node name=\"Sign\" type=\"Label3D\" parent=\".\"]\n" +
             "text = \"BIO\n" +
-            "HEART\"\n";
+            "HEART\"\n\n" +
+            "[node name=\"RigSkeleton\" type=\"Skeleton3D\" parent=\".\"]\n" +
+            "bones/0/enabled = true\n" +
+            "bones/0/position = Vector3(0, 1, 0)\n" +
+            "bones/0/rotation = Quaternion(0, 0, 0, 1)\n" +
+            "bones/0/scale = Vector3(1, 1, 1)\n\n" +
+            "[node name=\"AnimPlayer\" type=\"AnimationPlayer\" parent=\".\"]\n" +
+            "libraries = {\n" +
+            "&\"\": SubResource(\"anim_lib1\")\n" +
+            "}\n\n" +
+            "[node name=\"VatA\" parent=\".\" instance=ExtResource(\"ext1\")]\n" +
+            "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0)\n\n" +
+            "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"VatA\"]\n" +
+            "material_override = SubResource(\"mat1\")\n\n" +
+            "[node name=\"StaticBody3D\" type=\"StaticBody3D\" parent=\"VatA\"]\n\n" +
+            "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\"VatA/StaticBody3D\"]\n" +
+            "shape = SubResource(\"shape1\")\n\n" +
+            "[node name=\"VatB\" parent=\".\" instance=ExtResource(\"ext1\")]\n" +
+            "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 0)\n\n" +
+            "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"VatB\"]\n" +
+            "material_override = SubResource(\"mat1\")\n\n" +
+            "[node name=\"StaticBody3D\" type=\"StaticBody3D\" parent=\"VatB\"]\n\n" +
+            "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\"VatB/StaticBody3D\"]\n" +
+            "shape = SubResource(\"shape1\")\n";
 
         string withBlobs = new FileContentProcessor(CompressionOptions.DefaultMax).ProcessContent(richTscn, "rich.tscn");
         string keepBlobs = new FileContentProcessor(CompressionOptions.DefaultMax with { StripGeometryBlobs = false }).ProcessContent(richTscn, "rich.tscn");
@@ -272,32 +311,24 @@ internal sealed class TestCommand : CliCommand {
             !withBlobs.Contains("res://assets/brute.glb", StringComparison.Ordinal) ||
             !withBlobs.Contains("res://src/enemies/brute.gd", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "missing [ext] resource mapping");
-
         if (!withBlobs.Contains("[defs]", StringComparison.Ordinal) ||
             !withBlobs.Contains("$D0 = StdMat{albedo_color:[1,0,0,1]}", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "identical StandardMaterial3D SubResources were not deduplicated into $D0");
-
         if (withBlobs.Contains("$D1 = StdMat", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "duplicate StandardMaterial3D emitted second definition $D1");
-
         if (!withBlobs.Contains("<Vec3[3]>", StringComparison.Ordinal) ||
             !withBlobs.Contains("<Bytes:", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "geometry blobs were not elided when StripGeometryBlobs=true");
-
         if (!keepBlobs.Contains("PackedVector3Array", StringComparison.Ordinal) ||
             !keepBlobs.Contains("PackedByteArray", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "raw Packed*Array blobs were lost when StripGeometryBlobs=false");
-
         if (!withBlobs.Contains("surfaces:1", StringComparison.Ordinal) ||
             withBlobs.Contains("shadow_mesh:", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "ArrayMesh shadow_mesh/_surfaces compaction failed");
-
         if (!withBlobs.Contains("text:\"BIO\\nHEART\"", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "multiline quoted property was truncated");
-
         if (withBlobs.Contains("\"null\"", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "instanced node rendered as \"null\"");
-
         if (!withBlobs.Contains("pos:[1,2,3]", StringComparison.Ordinal) ||
             !withBlobs.Contains("rot:[0,180,0]", StringComparison.Ordinal))
             return new CheckResult("godot-ast", StatusFail, "Transform3D failed to extract pos:[1,2,3] and rot:[0,180,0]");
@@ -315,7 +346,36 @@ internal sealed class TestCommand : CliCommand {
         if (!(indentMesh > indentRoot && indentCol > indentMesh))
             return new CheckResult("godot-ast", StatusFail, "ImplicitMesh/ImplicitCol indentation hierarchy is incorrect");
 
-        return new CheckResult("godot-ast", StatusPass, "[ext], [defs] dedup, blob elision, multiline strings, Transform3D & hierarchy verified");
+        if (!withBlobs.Contains("bones/0/position:[0,1,0]", StringComparison.Ordinal) ||
+            withBlobs.Contains("bones/0/enabled", StringComparison.Ordinal) ||
+            withBlobs.Contains("bones/0/rotation", StringComparison.Ordinal) ||
+            withBlobs.Contains("bones/0/scale", StringComparison.Ordinal))
+            return new CheckResult("godot-ast", StatusFail, "Skeleton3D default bone properties were not elided properly");
+
+        if (!withBlobs.Contains("Animation{name:\"attack\", len:0.6, tracks:2}", StringComparison.Ordinal) ||
+            withBlobs.Contains("tracks/0/type", StringComparison.Ordinal))
+            return new CheckResult("godot-ast", StatusFail, "Animation resource was not summarized properly");
+
+        int groupIdx = withBlobs.IndexOf("@Group(2)", StringComparison.Ordinal);
+        if (groupIdx < 0)
+            return new CheckResult("godot-ast", StatusFail, "2-member subtree grouping @Group(2) was not emitted");
+
+        string groupTail = withBlobs[groupIdx..];
+        if (!groupTail.Contains("VatA @ pos:[10,0,0]", StringComparison.Ordinal) ||
+            !groupTail.Contains("VatB @ pos:[14,0,0]", StringComparison.Ordinal))
+            return new CheckResult("godot-ast", StatusFail, "@Group(2) omitted VatA or VatB names/positions");
+
+        int firstChildrenIdx = groupTail.IndexOf("children: [", StringComparison.Ordinal);
+        int secondChildrenIdx = firstChildrenIdx >= 0
+            ? groupTail.IndexOf("children: [", firstChildrenIdx + 1, StringComparison.Ordinal)
+            : -1;
+        if (firstChildrenIdx < 0 || secondChildrenIdx >= 0)
+            return new CheckResult("godot-ast", StatusFail, "@Group(2) should emit 'children: [' exactly once");
+
+        if (!lines.Any(l => l.Contains("StaticBody3D { CollisionShape3D", StringComparison.Ordinal)))
+            return new CheckResult("godot-ast", StatusFail, "StaticBody3D { CollisionShape3D } was not compacted onto a single line");
+
+        return new CheckResult("godot-ast", StatusPass, "[ext], [defs] dedup, blob/bone/anim elision, subtree @Group(2), Transform3D & hierarchy verified");
     }
 
     private static CheckResult CheckCommentAndWhitespaceSafety() {
@@ -331,19 +391,28 @@ internal sealed class TestCommand : CliCommand {
 
         var opts = CompressionOptions.DefaultMax with { StripComments = true };
         string pyOut = new FileContentProcessor(opts).ProcessContent(pySource, "app.py");
-
         if (pyOut.Contains("Module docstring", StringComparison.Ordinal) ||
             pyOut.Contains("Function docstring", StringComparison.Ordinal) ||
             pyOut.Contains("inline comment", StringComparison.Ordinal))
             return new CheckResult("code-compressors", StatusFail, "Python docstrings or comments were not stripped");
-
         if (!pyOut.Contains("color = \"#FF00FF\"", StringComparison.Ordinal) ||
             !pyOut.Contains("s = \"\"\"kept\"\"\"", StringComparison.Ordinal))
             return new CheckResult("code-compressors", StatusFail, "Python string literals (#FF00FF or s=\"\"\"kept\"\"\") were corrupted");
-
         if (!pyOut.Contains("\n color = \"#FF00FF\"", StringComparison.Ordinal) ||
             !pyOut.Contains("\n  return color + s", StringComparison.Ordinal))
             return new CheckResult("code-compressors", StatusFail, "Python 4-space indentation was not compacted to 1-space per level");
+
+        const string pyMultilineSource =
+            "sql = \"\"\"\n" +
+            "    SELECT  a\n" +
+            "\"\"\"\n" +
+            "val = 1        # inline note\n";
+        var wsOnlyOpts = CompressionOptions.DefaultMax with { StripComments = false, CompactWhitespace = true };
+        string pyMultilineOut = new FileContentProcessor(wsOnlyOpts).ProcessContent(pyMultilineSource, "query.py");
+        if (!pyMultilineOut.Contains("    SELECT  a", StringComparison.Ordinal))
+            return new CheckResult("code-compressors", StatusFail, "Python multi-line triple-quoted string indentation/spacing was altered");
+        if (!pyMultilineOut.Contains("val = 1 # inline note", StringComparison.Ordinal))
+            return new CheckResult("code-compressors", StatusFail, "Python horizontal alignment whitespace before comment was not collapsed");
 
         const string shaderSource =
             "shader_type spatial;\n" +
@@ -354,22 +423,21 @@ internal sealed class TestCommand : CliCommand {
             "    vec3 c = vec3(1.0); // strip me\n" +
             "    string url = \"https://example.com\";\n" +
             "}\n";
-
         string shaderOut = new FileContentProcessor(opts).ProcessContent(shaderSource, "fx.gdshader");
         if (!shaderOut.Contains("#define FOO 1", StringComparison.Ordinal) ||
             !shaderOut.Contains("\"https://example.com\"", StringComparison.Ordinal))
             return new CheckResult("code-compressors", StatusFail, "C-style preprocessor #define or URL string literal was corrupted");
-
         if (shaderOut.Contains("macro comment", StringComparison.Ordinal) ||
             shaderOut.Contains("strip me", StringComparison.Ordinal) ||
             shaderOut.Contains("block", StringComparison.Ordinal))
             return new CheckResult("code-compressors", StatusFail, "C-style // or /* */ comments were not stripped");
 
-        return new CheckResult("code-compressors", StatusPass, "Python docstrings/indents and C-style #define/URL safety verified");
+        return new CheckResult("code-compressors", StatusPass, "Python docstrings/triple-quotes/indents and C-style #define/URL safety verified");
     }
 
     private static CheckResult CheckJsonAndProjectCompaction() {
-        const string jsonInput =
+        string stringListItems = string.Join(",\n", Enumerable.Range(1, 20).Select(i => $"    \"item_{i:000}\""));
+        string jsonInput =
             "{\n" +
             "  \"name\": \"TxtConverter\",\n" +
             "  \"version\": \"2.1.0\",\n" +
@@ -377,6 +445,9 @@ internal sealed class TestCommand : CliCommand {
             "    \"godot\",\n" +
             "    \"unity\",\n" +
             "    \"cli\"\n" +
+            "  ],\n" +
+            "  \"string_list\": [\n" +
+            stringListItems + "\n" +
             "  ],\n" +
             "  \"nested\": {\n" +
             "    \"items\": [\n" +
@@ -394,12 +465,25 @@ internal sealed class TestCommand : CliCommand {
         string jsonOut = JsonCompressor.Compact(jsonInput);
         if (jsonOut.Length >= jsonInput.Length)
             return new CheckResult("json-godot-cfg", StatusFail, "JsonCompressor did not shrink JSON input");
+        if (jsonOut.Split('\n').Length >= 24)
+            return new CheckResult("json-godot-cfg", StatusFail, $"JsonCompressor did not pack primitive string_list rows (lines={jsonOut.Split('\n').Length})");
 
         try {
             using var parsed = JsonDocument.Parse(jsonOut);
             if (parsed.RootElement.GetProperty("name").GetString() != "TxtConverter" ||
                 parsed.RootElement.GetProperty("nested").GetProperty("deep").GetProperty("c").GetInt32() != 30)
                 return new CheckResult("json-godot-cfg", StatusFail, "JsonCompressor altered parsed JSON values");
+
+            JsonElement stringListProp = parsed.RootElement.GetProperty("string_list");
+            if (stringListProp.GetArrayLength() != 20)
+                return new CheckResult("json-godot-cfg", StatusFail, $"expected 20 items in string_list, got {stringListProp.GetArrayLength()}");
+
+            int idx = 1;
+            foreach (JsonElement item in stringListProp.EnumerateArray()) {
+                if (item.GetString() != $"item_{idx:000}")
+                    return new CheckResult("json-godot-cfg", StatusFail, $"string_list item mismatch at index {idx}");
+                idx++;
+            }
         }
         catch (Exception ex) {
             return new CheckResult("json-godot-cfg", StatusFail, "JsonCompressor produced invalid JSON: " + ex.Message);
@@ -412,17 +496,22 @@ internal sealed class TestCommand : CliCommand {
             "move_forward={\n" +
             "\"deadzone\": 0.2,\n" +
             "\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"physical_keycode\":87,\"keycode\":0,\"ctrl_pressed\":false)]\n" +
+            "}\n" +
+            "restart={\n" +
+            "\"deadzone\":0.2,\n" +
+            "\"events\":[Object(InputEventKey,\"physical_keycode\":4194336)]\n" +
             "}\n";
-
         string godotCfgOut = GodotProjectCompressor.Compact(projectGodotInput, compactWhitespace: true, stripComments: true);
         if (!godotCfgOut.Contains("Key(87/W)", StringComparison.Ordinal))
             return new CheckResult("json-godot-cfg", StatusFail, "GodotProjectCompressor did not compact InputEventKey to Key(87/W)");
+        if (!godotCfgOut.Contains("Key(F5)", StringComparison.Ordinal))
+            return new CheckResult("json-godot-cfg", StatusFail, "GodotProjectCompressor did not compact InputEventKey 4194336 to Key(F5)");
         if (!godotCfgOut.Contains("{deadzone:0.2, events:[Key(87/W)]}", StringComparison.Ordinal))
             return new CheckResult("json-godot-cfg", StatusFail, $"unexpected [input] layout: {godotCfgOut}");
         if (godotCfgOut.Contains("Engine config", StringComparison.Ordinal))
             return new CheckResult("json-godot-cfg", StatusFail, "GodotProjectCompressor did not strip ; comment when stripComments=true");
 
-        return new CheckResult("json-godot-cfg", StatusPass, $"JSON {jsonInput.Length}B -> {jsonOut.Length}B lossless, project.godot Key(87/W)");
+        return new CheckResult("json-godot-cfg", StatusPass, $"JSON {jsonInput.Length}B -> {jsonOut.Length}B lossless, project.godot Key(87/W) & Key(F5)");
     }
 
     private static CheckResult CheckGlobs() {
@@ -562,7 +651,6 @@ internal sealed class TestCommand : CliCommand {
             return new CheckResult("legacy-settings", StatusFail, "removed property 'Compression' still exists on AppSettings");
 
         _ = typeof(CompressionOptions);
-
         const string legacyDisabledJson = "{\"Compression\": 0}";
         AppSettings disabledLoaded = PreferenceManager.DeserializeSettings(legacyDisabledJson);
         if (disabledLoaded.CompressionEnabled)
@@ -572,7 +660,6 @@ internal sealed class TestCommand : CliCommand {
             "{\"Language\":\"ru\",\"LastPreset\":\"Godot Engine\",\"Compression\":2," +
             "\"AiEnabled\":true,\"AiProvider\":\"GoogleGemini\",\"AiApiKey\":\"c2VjcmV0\"," +
             "\"NvidiaApiKey\":\"bmlt\",\"CustomOpenAiEndpoint\":\"http://localhost:11434/v1\"}";
-
         AppSettings loaded = PreferenceManager.DeserializeSettings(legacyJson);
         if (loaded.Language != "ru" || loaded.LastPreset != "Godot Engine")
             return new CheckResult("legacy-settings", StatusFail, "retained settings properties did not deserialize accurately");
@@ -723,6 +810,7 @@ internal sealed class TestCommand : CliCommand {
             return new CheckResult("convert-merged", StatusFail, "extension filter leaked vendor/ThirdParty.cs into the report");
         if (!content.Contains("vendor_lib.gd", StringComparison.Ordinal))
             return new CheckResult("convert-merged", StatusFail, "excluded file is not listed at all");
+
         string omitted = LanguageManager.Instance.GetString("report_omitted");
         if (!content.Contains(omitted, StringComparison.Ordinal))
             return new CheckResult("convert-merged", StatusFail, "excluded file is not written as a stub");
@@ -780,6 +868,7 @@ internal sealed class TestCommand : CliCommand {
     }
 
     // ---------------------------------------------------------------- fixture
+
     private sealed record ConversionResult(
         string OutputDir,
         string MergedFile,
@@ -833,6 +922,7 @@ internal sealed class TestCommand : CliCommand {
             : csv.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
 
     // ---------------------------------------------------------------- output
+
     private void PrintResults(List<CheckResult> results, CliContext ctx) {
         int passed = results.Count(r => r.Status == StatusPass);
         int failed = results.Count(r => r.Status == StatusFail);

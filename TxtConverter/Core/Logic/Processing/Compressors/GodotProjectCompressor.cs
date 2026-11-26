@@ -24,7 +24,6 @@ public static class GodotProjectCompressor {
 
         for (int i = 0; i < lines.Length; i++) {
             string trimmed = lines[i].Trim();
-
             if (trimmed.Length == 0) {
                 if (!compactWhitespace) outLines.Add(string.Empty);
                 continue;
@@ -136,7 +135,6 @@ public static class GodotProjectCompressor {
         int commaIdx = inside.IndexOf(',');
         string typeName = (commaIdx >= 0 ? inside[..commaIdx] : inside).Trim();
         string body = commaIdx >= 0 ? inside[(commaIdx + 1)..] : string.Empty;
-
         string modPrefix = BuildModifierPrefix(body);
 
         if (typeName == "InputEventKey") {
@@ -187,10 +185,24 @@ public static class GodotProjectCompressor {
         return code switch {
             32 => "32/Space",
             4194305 => "Esc",
+            4194306 => "Tab",
+            4194308 => "Backspace",
             4194309 => "Enter",
+            4194311 => "Insert",
+            4194312 => "Delete",
+            4194317 => "Home",
+            4194318 => "End",
+            4194319 => "Left",
+            4194320 => "Up",
+            4194321 => "Right",
+            4194322 => "Down",
+            4194323 => "PageUp",
+            4194324 => "PageDown",
             4194325 => "Shift",
             4194326 => "Ctrl",
+            4194327 => "Meta",
             4194328 => "Alt",
+            >= 4194332 and <= 4194343 => $"F{code - 4194332 + 1}",
             _ => code.ToString(CultureInfo.InvariantCulture)
         };
     }
@@ -205,7 +217,6 @@ public static class GodotProjectCompressor {
 
         while (i < len) {
             char c = text[i];
-
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                 if (sb.Length > 0) {
                     char prev = sb[^1];
@@ -317,7 +328,6 @@ public static class GodotProjectCompressor {
         parenDepth = 0;
         bracketDepth = 0;
         braceDepth = 0;
-
         for (int i = 0; i < text.Length; i++) {
             char c = text[i];
             if (inString) {

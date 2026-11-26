@@ -17,6 +17,10 @@ public class GodotCompactConverter {
     private static readonly Regex NodePathRegex = new(@"^NodePath\((.*)\)$", RegexOptions.Compiled | RegexOptions.Singleline);
     private static readonly Regex StringNameRegex = new(@"^&\s*(""[^""]*"")$", RegexOptions.Compiled);
     private static readonly Regex PackedArrayPrefixRegex = new(@"Packed(Byte|Vector2|Vector3|Float32|Float64|Int32|Int64|Color)Array\(", RegexOptions.Compiled);
+    private static readonly Regex AnimationTrackKeyRegex = new(@"^tracks/(\d+)/", RegexOptions.Compiled);
+    private static readonly Regex SkeletonBoneEnabledRegex = new(@"^bones/\d+/enabled$", RegexOptions.Compiled);
+    private static readonly Regex SkeletonBoneRotationRegex = new(@"^bones/\d+/rotation$", RegexOptions.Compiled);
+    private static readonly Regex SkeletonBoneScaleRegex = new(@"^bones/\d+/scale$", RegexOptions.Compiled);
 
     private static readonly Dictionary<string, string> TypeAbbreviations = new() {
         { "MeshInstance3D", "Mesh" },
@@ -87,7 +91,6 @@ public class GodotCompactConverter {
 
     private string Process(string content, string fileName) {
         ParseDocument(content);
-
         if (_rootNodes.Count == 0 && _parsedNodes.Count == 0 && _extList.Count == 0 && _subList.Count == 0) {
             return _options.CompactWhitespace
                 ? WhitespaceCompactor.Compact(content, fileName)
@@ -106,7 +109,6 @@ public class GodotCompactConverter {
         }
 
         var finalSb = new StringBuilder();
-
         var emittedExt = _extList.Where(e => _usedExtAliases.Contains(e.Alias)).ToList();
         if (emittedExt.Count > 0) {
             finalSb.Append("[ext]\n");
@@ -137,7 +139,6 @@ public class GodotCompactConverter {
     private void ParseDocument(string content) {
         string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
         string[] lines = normalized.Split('\n');
-
         OrderedDictionary<string, string>? currentProps = null;
 
         for (int i = 0; i < lines.Length; i++) {
@@ -159,12 +160,10 @@ public class GodotCompactConverter {
                     case "gd_scene":
                         currentProps = null;
                         break;
-
                     case "gd_resource":
                         _rootResourceType = CleanStr(attrs.GetValueOrDefault("type")) ?? "Resource";
                         currentProps = null;
                         break;
-
                     case "ext_resource": {
                         string? id = CleanStr(attrs.GetValueOrDefault("id"));
                         string? type = CleanStr(attrs.GetValueOrDefault("type"));
@@ -178,7 +177,6 @@ public class GodotCompactConverter {
                         currentProps = null;
                         break;
                     }
-
                     case "sub_resource": {
                         string? id = CleanStr(attrs.GetValueOrDefault("id"));
                         string? type = CleanStr(attrs.GetValueOrDefault("type"));
@@ -191,7 +189,6 @@ public class GodotCompactConverter {
                         currentProps = sub.Properties;
                         break;
                     }
-
                     case "node": {
                         var node = new GdNode {
                             Name = CleanStr(attrs.GetValueOrDefault("name")) ?? "Node",
@@ -205,7 +202,6 @@ public class GodotCompactConverter {
                         currentProps = node.Properties;
                         break;
                     }
-
                     case "resource": {
                         var resNode = new GdNode {
                             Name = "ROOT",
@@ -216,7 +212,6 @@ public class GodotCompactConverter {
                         currentProps = resNode.Properties;
                         break;
                     }
-
                     case "connection": {
                         _connections.Add(new GdConnection(
                             CleanStr(attrs.GetValueOrDefault("signal")) ?? "",
@@ -227,12 +222,10 @@ public class GodotCompactConverter {
                         currentProps = null;
                         break;
                     }
-
                     default:
                         currentProps = null;
                         break;
                 }
-
                 continue;
             }
 
@@ -243,8 +236,8 @@ public class GodotCompactConverter {
                 string key = lines[i][..eqIndex].Trim();
                 string firstValPart = lines[i][(eqIndex + 1)..].TrimStart();
                 var valSb = new StringBuilder(firstValPart);
-
                 ScanPropertyDelimiters(valSb.ToString(), out bool inString, out int parenDepth, out int bracketDepth, out int braceDepth);
+
                 while ((inString || parenDepth > 0 || bracketDepth > 0 || braceDepth > 0) && i + 1 < lines.Length) {
                     i++;
                     valSb.Append('\n').Append(lines[i]);
@@ -291,7 +284,6 @@ public class GodotCompactConverter {
                 }
                 current = existing;
             }
-
             AttachOrMergeChild(current, node);
         }
     }
@@ -361,7 +353,6 @@ public class GodotCompactConverter {
         }
 
         WalkNodes(_rootNodes);
-
         while (queue.Count > 0) {
             string id = queue.Dequeue();
             reachableSubIds.Add(id);
@@ -381,7 +372,6 @@ public class GodotCompactConverter {
         var refCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var canonicalRepId = new Dictionary<string, string>(StringComparer.Ordinal);
         var canonicalOrder = new List<string>();
-
         foreach (string id in reachableSubIds) {
             string key = _subIdToCanonicalKey[id];
             if (!canonicalRepId.ContainsKey(key)) {
@@ -419,12 +409,12 @@ public class GodotCompactConverter {
             }
         }
 
-        // 4. Promote canonical sub-resources referenced >= 2 times or with canonical length > 72
+        // 4. Promote canonical sub-resources referenced >= 2 times or with canonical length > 160
         int defIndex = 0;
         var promotedKeys = new List<string>();
         foreach (string key in canonicalOrder) {
             int count = refCounts.GetValueOrDefault(key);
-            if (count >= 2 || key.Length > 72) {
+            if (count >= 2 || key.Length > 160) {
                 string alias = "$D" + defIndex.ToString(CultureInfo.InvariantCulture);
                 defIndex++;
                 _canonicalToDefAlias[key] = alias;
@@ -444,7 +434,6 @@ public class GodotCompactConverter {
     private string ComputeCanonicalSubResource(string id, HashSet<string> visiting) {
         if (!_subById.TryGetValue(id, out var sub)) return $"SubResource(\"{id}\")";
         if (!visiting.Add(id)) return $"$Cycle({AbbreviateType(sub.Type)})";
-
         try {
             return FormatSubResourceBody(sub, visiting, allowDefAliases: false, trackExtUsage: false);
         }
@@ -455,8 +444,12 @@ public class GodotCompactConverter {
 
     private IEnumerable<KeyValuePair<string, string>> GetEffectiveSubResourceProperties(GdSubResource sub) {
         bool isArrayMesh = string.Equals(sub.Type, "ArrayMesh", StringComparison.Ordinal);
+        bool isAnimation = string.Equals(sub.Type, "Animation", StringComparison.Ordinal);
         foreach (var kvp in sub.Properties) {
             if (isArrayMesh && _options.StripGeometryBlobs && kvp.Key == "shadow_mesh") {
+                continue;
+            }
+            if (isAnimation && _options.StripGeometryBlobs && kvp.Key.StartsWith("tracks/", StringComparison.Ordinal)) {
                 continue;
             }
             yield return kvp;
@@ -472,22 +465,44 @@ public class GodotCompactConverter {
             }
         }
 
+        if (string.Equals(sub.Type, "Animation", StringComparison.Ordinal) && _options.StripGeometryBlobs) {
+            var trackIndices = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string key in sub.Properties.Keys) {
+                Match trackMatch = AnimationTrackKeyRegex.Match(key);
+                if (trackMatch.Success) {
+                    trackIndices.Add(trackMatch.Groups[1].Value);
+                }
+            }
+
+            var parts = new List<string>(4);
+            if (sub.Properties.TryGetValue("resource_name", out string? rName)) {
+                parts.Add("name:" + FormatValue(rName, visiting, allowDefAliases, trackExtUsage));
+            }
+            if (sub.Properties.TryGetValue("length", out string? lenVal)) {
+                parts.Add("len:" + CleanFloat(lenVal));
+            }
+            if (sub.Properties.TryGetValue("loop_mode", out string? loopVal) && CleanFloat(loopVal) != "0") {
+                parts.Add("loop:" + CleanFloat(loopVal));
+            }
+            parts.Add("tracks:" + trackIndices.Count.ToString(CultureInfo.InvariantCulture));
+            return $"Animation{{{string.Join(", ", parts)}}}";
+        }
+
         var formattedProps = new List<string>();
         bool isArrayMesh = string.Equals(sub.Type, "ArrayMesh", StringComparison.Ordinal);
-
         foreach (var kvp in sub.Properties) {
             if (isArrayMesh && _options.StripGeometryBlobs && kvp.Key == "shadow_mesh") {
                 continue;
             }
-
+            if (isArrayMesh && kvp.Key == "blend_shape_mode" && kvp.Value.Trim() == "0") {
+                continue;
+            }
             if (isArrayMesh && _options.StripGeometryBlobs && kvp.Key == "_surfaces") {
                 AppendArrayMeshSurfaces(kvp.Value, formattedProps, visiting, allowDefAliases, trackExtUsage);
                 continue;
             }
-
             AppendFormattedProperty(kvp.Key, kvp.Value, formattedProps, visiting, allowDefAliases, trackExtUsage);
         }
-
         return $"{typeAbbr}{{{string.Join(", ", formattedProps)}}}";
     }
 
@@ -540,7 +555,6 @@ public class GodotCompactConverter {
                 inString = true;
                 continue;
             }
-
             if (c == '[') bracketDepth++;
             else if (c == ']' && bracketDepth > 0) bracketDepth--;
             else if (c == '(') parenDepth++;
@@ -559,7 +573,6 @@ public class GodotCompactConverter {
                 }
             }
         }
-
         return blocks;
     }
 
@@ -611,7 +624,6 @@ public class GodotCompactConverter {
             else if (c == ')' && parenDepth > 0) parenDepth--;
             i++;
         }
-
         return false;
     }
 
@@ -648,7 +660,6 @@ public class GodotCompactConverter {
                 return i;
             }
         }
-
         return dictBlock.Length;
     }
 
@@ -664,12 +675,12 @@ public class GodotCompactConverter {
         while (i < nodes.Count) {
             GdNode current = nodes[i];
             int j = i + 1;
-            while (j < nodes.Count && AreNodesGroupable(current, nodes[j])) {
+            while (j < nodes.Count && AreNodesStructurallyEqual(current, nodes[j], ignoreRootNameAndTransform: true)) {
                 j++;
             }
 
             int count = j - i;
-            if (count >= 3) {
+            if (count >= 3 || (count >= 2 && current.Children.Count >= 2)) {
                 var groupNode = new GdNode {
                     Name = current.Type ?? current.Name,
                     Type = current.Type,
@@ -678,18 +689,16 @@ public class GodotCompactConverter {
                     UniqueInOwner = current.UniqueInOwner,
                     IsGroupPlaceholder = true
                 };
-
                 foreach (var kvp in current.Properties) {
                     if (!TransformPropertyKeys.Contains(kvp.Key)) {
                         groupNode.Properties[kvp.Key] = kvp.Value;
                     }
                 }
                 groupNode.Signals.AddRange(current.Signals);
-
+                groupNode.Children.AddRange(current.Children);
                 for (int k = i; k < j; k++) {
                     groupNode.GroupedMembers.Add(nodes[k]);
                 }
-
                 optimizedList.Add(groupNode);
                 i = j;
             }
@@ -703,10 +712,10 @@ public class GodotCompactConverter {
         nodes.AddRange(optimizedList);
     }
 
-    private bool AreNodesGroupable(GdNode a, GdNode b) {
-        if (a.IsImportedPlaceholder || b.IsImportedPlaceholder) return false;
+    private bool AreNodesStructurallyEqual(GdNode a, GdNode b, bool ignoreRootNameAndTransform) {
+        if (ignoreRootNameAndTransform && (a.IsImportedPlaceholder || b.IsImportedPlaceholder)) return false;
         if (a.IsGroupPlaceholder || b.IsGroupPlaceholder) return false;
-        if (a.Children.Count != 0 || b.Children.Count != 0) return false;
+        if (!ignoreRootNameAndTransform && !string.Equals(a.Name, b.Name, StringComparison.Ordinal)) return false;
         if (a.Type != b.Type) return false;
         if (a.UniqueInOwner != b.UniqueInOwner) return false;
 
@@ -720,18 +729,56 @@ public class GodotCompactConverter {
 
         if (!a.Signals.SequenceEqual(b.Signals, StringComparer.Ordinal)) return false;
 
-        var nonTransformKeys = new HashSet<string>(a.Properties.Keys.Where(k => !TransformPropertyKeys.Contains(k)), StringComparer.Ordinal);
-        nonTransformKeys.UnionWith(b.Properties.Keys.Where(k => !TransformPropertyKeys.Contains(k)));
+        var keys = new HashSet<string>(
+            ignoreRootNameAndTransform
+                ? a.Properties.Keys.Where(k => !TransformPropertyKeys.Contains(k))
+                : a.Properties.Keys,
+            StringComparer.Ordinal);
+        keys.UnionWith(
+            ignoreRootNameAndTransform
+                ? b.Properties.Keys.Where(k => !TransformPropertyKeys.Contains(k))
+                : b.Properties.Keys);
 
-        foreach (string key in nonTransformKeys) {
-            a.Properties.TryGetValue(key, out string? v1);
-            b.Properties.TryGetValue(key, out string? v2);
+        foreach (string key in keys) {
+            bool hasA = a.Properties.TryGetValue(key, out string? v1);
+            bool hasB = b.Properties.TryGetValue(key, out string? v2);
+            bool skipA = !hasA || ShouldSkipNodeProperty(a, key, v1!);
+            bool skipB = !hasB || ShouldSkipNodeProperty(b, key, v2!);
+            if (skipA && skipB) continue;
+            if (skipA != skipB) return false;
+
             if (!string.Equals(FormatExprWithoutTracking(v1), FormatExprWithoutTracking(v2), StringComparison.Ordinal)) {
                 return false;
             }
         }
 
+        if (a.Children.Count != b.Children.Count) return false;
+        for (int k = 0; k < a.Children.Count; k++) {
+            if (!AreNodesStructurallyEqual(a.Children[k], b.Children[k], ignoreRootNameAndTransform: false)) {
+                return false;
+            }
+        }
+
         return true;
+    }
+
+    private static bool ShouldSkipNodeProperty(GdNode node, string key, string rawVal) {
+        if (!string.Equals(node.Type, "Skeleton3D", StringComparison.Ordinal)) {
+            return false;
+        }
+        if (SkeletonBoneEnabledRegex.IsMatch(key) &&
+            rawVal.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)) {
+            return true;
+        }
+        if (SkeletonBoneRotationRegex.IsMatch(key)) {
+            return TryFormatVectorOrColor(rawVal, out string formattedRot) &&
+                   string.Equals(formattedRot, "[0,0,0,1]", StringComparison.Ordinal);
+        }
+        if (SkeletonBoneScaleRegex.IsMatch(key)) {
+            return TryFormatVectorOrColor(rawVal, out string formattedScale) &&
+                   string.Equals(formattedScale, "[1,1,1]", StringComparison.Ordinal);
+        }
+        return false;
     }
 
     private string FormatExprWithoutTracking(string? expr) {
@@ -745,9 +792,13 @@ public class GodotCompactConverter {
             return;
         }
 
+        if (TryFormatCompactCollisionWrapper(node, out string compactWrapper)) {
+            sb.Append(indent).Append(compactWrapper);
+            return;
+        }
+
         sb.Append(indent);
         if (node.UniqueInOwner) sb.Append('%');
-
         if (node.Name == "ROOT") {
             sb.Append("ROOT");
         }
@@ -760,7 +811,6 @@ public class GodotCompactConverter {
         }
 
         sb.Append(" {");
-
         var props = new List<string>();
         if (!string.IsNullOrEmpty(node.InstanceExpr)) {
             props.Add("inst:" + FormatValue(node.InstanceExpr, new HashSet<string>(StringComparer.Ordinal), allowDefAliases: true, trackExtUsage: true));
@@ -768,11 +818,10 @@ public class GodotCompactConverter {
         if (!string.IsNullOrEmpty(node.GroupsExpr)) {
             props.Add("groups:" + FormatGroupsExpr(node.GroupsExpr));
         }
-
         foreach (var entry in node.Properties) {
+            if (ShouldSkipNodeProperty(node, entry.Key, entry.Value)) continue;
             AppendFormattedProperty(entry.Key, entry.Value, props, new HashSet<string>(StringComparer.Ordinal), allowDefAliases: true, trackExtUsage: true);
         }
-
         foreach (string sig in node.Signals) {
             props.Add("$Sig:" + sig);
         }
@@ -798,9 +847,37 @@ public class GodotCompactConverter {
         sb.Append('}');
     }
 
+    private bool TryFormatCompactCollisionWrapper(GdNode node, out string singleLine) {
+        singleLine = string.Empty;
+        if (node.IsImportedPlaceholder || node.IsGroupPlaceholder) return false;
+        if (node.Type != "StaticBody3D" && node.Name != "StaticBody3D") return false;
+        if (node.Properties.Count != 0 ||
+            node.Signals.Count != 0 ||
+            !string.IsNullOrEmpty(node.InstanceExpr) ||
+            !string.IsNullOrEmpty(node.GroupsExpr) ||
+            node.UniqueInOwner ||
+            node.Children.Count != 1) {
+            return false;
+        }
+
+        GdNode child = node.Children[0];
+        if (child.IsImportedPlaceholder || child.IsGroupPlaceholder) return false;
+        if (child.Type != "CollisionShape3D" && child.Name != "CollisionShape3D") return false;
+        if (child.Children.Count != 0) return false;
+
+        var childSb = new StringBuilder();
+        PrintNode(child, "", childSb);
+        string formattedChild = childSb.ToString();
+        if (formattedChild.Contains('\n') || formattedChild.Length > 88) {
+            return false;
+        }
+
+        singleLine = $"{node.Name} {{ {formattedChild} }}";
+        return true;
+    }
+
     private void PrintGroupNode(GdNode group, string indent, StringBuilder sb) {
         sb.Append(indent).Append("@Group(").Append(group.GroupedMembers.Count).Append(')');
-
         if (!string.IsNullOrEmpty(group.Type)) {
             sb.Append(' ').Append(AbbreviateType(group.Type));
         }
@@ -813,12 +890,12 @@ public class GodotCompactConverter {
             sharedMeta.Add("groups:" + FormatGroupsExpr(group.GroupsExpr));
         }
         foreach (var entry in group.Properties) {
+            if (ShouldSkipNodeProperty(group, entry.Key, entry.Value)) continue;
             AppendFormattedProperty(entry.Key, entry.Value, sharedMeta, new HashSet<string>(StringComparer.Ordinal), allowDefAliases: true, trackExtUsage: true);
         }
         foreach (string sig in group.Signals) {
             sharedMeta.Add("$Sig:" + sig);
         }
-
         if (sharedMeta.Count > 0) {
             sb.Append(" (").Append(string.Join(", ", sharedMeta)).Append(')');
         }
@@ -835,12 +912,22 @@ public class GodotCompactConverter {
                     AppendFormattedProperty(entry.Key, entry.Value, transformParts, new HashSet<string>(StringComparer.Ordinal), allowDefAliases: true, trackExtUsage: true);
                 }
             }
-
             if (transformParts.Count > 0) {
                 sb.Append(" @ ").Append(string.Join(" ", transformParts));
             }
             sb.Append('\n');
         }
+
+        if (group.Children.Count > 0) {
+            sb.Append(indent).Append("  children: [\n");
+            for (int k = 0; k < group.Children.Count; k++) {
+                PrintNode(group.Children[k], indent + "    ", sb);
+                if (k < group.Children.Count - 1) sb.Append(',');
+                sb.Append('\n');
+            }
+            sb.Append(indent).Append("  ]\n");
+        }
+
         sb.Append(indent).Append('}');
     }
 
@@ -868,10 +955,8 @@ public class GodotCompactConverter {
         string val = rawVal.Trim();
 
         // Single standalone Vector / Color / Quaternion
-        Match vecMatch = VectorOrColorRegex.Match(val);
-        if (vecMatch.Success) {
-            var parts = vecMatch.Groups[2].Value.Split(',');
-            return "[" + string.Join(",", parts.Select(CleanFloat)) + "]";
+        if (TryFormatVectorOrColor(val, out string vectorFormatted)) {
+            return vectorFormatted;
         }
 
         // Single Transform3D if evaluated directly
@@ -918,7 +1003,6 @@ public class GodotCompactConverter {
                 _canonicalToDefAlias.TryGetValue(canonicalKey, out string? defAlias)) {
                 return defAlias;
             }
-
             if (_subById.TryGetValue(id, out var sub)) {
                 if (!visiting.Add(id)) return $"$Cycle({AbbreviateType(sub.Type)})";
                 try {
@@ -947,6 +1031,17 @@ public class GodotCompactConverter {
         }
 
         return val;
+    }
+
+    private static bool TryFormatVectorOrColor(string rawVal, out string formatted) {
+        Match vecMatch = VectorOrColorRegex.Match(rawVal.Trim());
+        if (vecMatch.Success) {
+            var parts = vecMatch.Groups[2].Value.Split(',');
+            formatted = "[" + string.Join(",", parts.Select(CleanFloat)) + "]";
+            return true;
+        }
+        formatted = string.Empty;
+        return false;
     }
 
     private static string ReplacePackedArrays(string text, bool stripBlobs) {
@@ -1022,7 +1117,6 @@ public class GodotCompactConverter {
                 replacement = $"<Bytes:{bytes}B>";
                 return true;
             }
-
             int byteCount = CountCommaElements(inside);
             replacement = $"<Bytes[{byteCount}]>";
             return true;
@@ -1048,7 +1142,6 @@ public class GodotCompactConverter {
         int countGeneric = kind == "Color" && !inside.Contains("Color(", StringComparison.Ordinal)
             ? items.Count / 4
             : items.Count;
-
         if (items.Count > 12) {
             replacement = $"<{kind}[{countGeneric}]>";
             return true;
@@ -1130,11 +1223,9 @@ public class GodotCompactConverter {
         double r00 = sx > 1e-6 ? m00 / sx : 1.0;
         double r10 = sx > 1e-6 ? m10 / sx : 0.0;
         double r20 = sx > 1e-6 ? m20 / sx : 0.0;
-
         double r01 = sy > 1e-6 ? m01 / sy : 0.0;
         double r11 = sy > 1e-6 ? m11 / sy : 1.0;
         double r21 = sy > 1e-6 ? m21 / sy : 0.0;
-
         double r02 = sz > 1e-6 ? m02 / sz : 0.0;
         double r12 = sz > 1e-6 ? m12 / sz : 0.0;
         double r22 = sz > 1e-6 ? m22 / sz : 1.0;
@@ -1159,6 +1250,9 @@ public class GodotCompactConverter {
         double dx = rxRad * RadToDeg;
         double dy = ryRad * RadToDeg;
         double dz = rzRad * RadToDeg;
+        if (Math.Abs(dx + 180.0) < 0.05) dx = 180.0;
+        if (Math.Abs(dy + 180.0) < 0.05) dy = 180.0;
+        if (Math.Abs(dz + 180.0) < 0.05) dz = 180.0;
 
         bool hasRot = Math.Max(Math.Abs(dx), Math.Max(Math.Abs(dy), Math.Abs(dz))) > 0.05;
         bool hasScale = Math.Max(Math.Abs(sx - 1.0), Math.Max(Math.Abs(sy - 1.0), Math.Abs(sz - 1.0))) > 1e-3;
@@ -1185,7 +1279,6 @@ public class GodotCompactConverter {
     private static string EscapeNewlinesInQuotedStrings(string text) {
         var sb = new StringBuilder(text.Length);
         bool inString = false;
-
         for (int i = 0; i < text.Length; i++) {
             char c = text[i];
             if (inString) {
@@ -1213,7 +1306,6 @@ public class GodotCompactConverter {
             }
             sb.Append(c);
         }
-
         return sb.ToString();
     }
 
@@ -1255,7 +1347,6 @@ public class GodotCompactConverter {
             if (c == '"') inString = true;
             sb.Append(c);
         }
-
         return sb.ToString().Trim();
     }
 
@@ -1336,7 +1427,6 @@ public class GodotCompactConverter {
         int i = 0;
         int len = inner.Length;
         while (i < len && char.IsWhiteSpace(inner[i])) i++;
-
         int typeStart = i;
         while (i < len && !char.IsWhiteSpace(inner[i])) i++;
         sectionType = inner[typeStart..i];
@@ -1348,14 +1438,13 @@ public class GodotCompactConverter {
             int keyStart = i;
             while (i < len && inner[i] != '=' && !char.IsWhiteSpace(inner[i])) i++;
             string key = inner[keyStart..i];
-
             while (i < len && char.IsWhiteSpace(inner[i])) i++;
             if (i >= len || inner[i] != '=') {
                 continue;
             }
+
             i++; // skip '='
             while (i < len && char.IsWhiteSpace(inner[i])) i++;
-
             int valStart = i;
             bool inString = false;
             int parenDepth = 0;
@@ -1386,7 +1475,6 @@ public class GodotCompactConverter {
                 else if (char.IsWhiteSpace(c) && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
                     break;
                 }
-
                 i++;
             }
 
@@ -1425,7 +1513,6 @@ public class GodotCompactConverter {
         parenDepth = 0;
         bracketDepth = 0;
         braceDepth = 0;
-
         for (int i = 0; i < text.Length; i++) {
             char c = text[i];
             if (inString) {
