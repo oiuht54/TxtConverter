@@ -36,47 +36,47 @@ public class PresetManager {
         _exclusionsPresets.Add("Manual", "");
 
         // Game Engines
-        _presets.Add("Godot Engine", "gd, tscn, tres, gdshader, godot");
+        _presets.Add("Godot Engine", "gd, tscn, tres, gdshader, godot, md");
         _ignoredFolderPresets.Add("Godot Engine", ".godot, export_presets, .import");
         _exclusionsPresets.Add("Godot Engine", "");
 
-        _presets.Add("Godot Engine (GDExtension / C++)", "gd, tscn, tres, gdshader, godot, gdextension, cpp, h, hpp, c, cc");
+        _presets.Add("Godot Engine (GDExtension / C++)", "gd, tscn, tres, gdshader, godot, gdextension, cpp, h, hpp, c, cc, md");
         _ignoredFolderPresets.Add("Godot Engine (GDExtension / C++)", ".godot, export_presets, .import, .scons_cache, bin, obj, build, out");
         _exclusionsPresets.Add("Godot Engine (GDExtension / C++)", "");
 
-        _presets.Add("Unity Engine", "cs, shader, cginc, json, xml, asmdef, inputactions, unity, prefab, mat, meta");
+        _presets.Add("Unity Engine", "cs, shader, cginc, json, xml, asmdef, inputactions, unity, prefab, mat, meta, md");
         _ignoredFolderPresets.Add("Unity Engine", "Library, Temp, obj, bin, ProjectSettings, Logs, UserSettings, .vs, .idea, Builds, Build, Fonts, StreamingAssets, TextMesh Pro, Plugins, Packages, Examples");
         _exclusionsPresets.Add("Unity Engine", "");
 
         // General Programming
-        _presets.Add("C# (.NET / Visual Studio)", "cs, csproj, sln, xaml, config, json, cshtml, razor, sql, xml, props, targets, vb, fs");
+        _presets.Add("C# (.NET / Visual Studio)", "cs, csproj, sln, xaml, config, json, cshtml, razor, sql, xml, props, targets, vb, fs, md");
         _ignoredFolderPresets.Add("C# (.NET / Visual Studio)", "bin, obj, .vs, packages, TestResults, .git, .idea, .vscode, artifacts");
         _exclusionsPresets.Add("C# (.NET / Visual Studio)", "");
 
-        _presets.Add("Java (Maven/Gradle)", "java, xml, properties, fxml, gradle, groovy");
+        _presets.Add("Java (Maven/Gradle)", "java, xml, properties, fxml, gradle, groovy, md");
         _ignoredFolderPresets.Add("Java (Maven/Gradle)", "target, .idea, build, .settings, bin, out, .gradle");
         _exclusionsPresets.Add("Java (Maven/Gradle)", "");
 
-        _presets.Add("Python", "py, requirements.txt, yaml, yml, json, toml, ini");
+        _presets.Add("Python", "py, requirements.txt, yaml, yml, json, toml, ini, md");
         _ignoredFolderPresets.Add("Python", "__pycache__, venv, env, .venv, .git, .idea, .vscode, build, dist, egg-info");
         _exclusionsPresets.Add("Python", "");
 
-        _presets.Add("Go (Golang)", "go, mod, sum, yaml, yml, json, toml");
+        _presets.Add("Go (Golang)", "go, mod, sum, yaml, yml, json, toml, md");
         _ignoredFolderPresets.Add("Go (Golang)", "vendor, bin, pkg, .git, .idea, .vscode, coverage");
         _exclusionsPresets.Add("Go (Golang)", "");
 
         // Systems & Frameworks
-        _presets.Add("Rust / Tauri", "rs, toml, json, js, mjs, ts, jsx, tsx, html, css, scss");
+        _presets.Add("Rust / Tauri", "rs, toml, json, js, mjs, ts, jsx, tsx, html, css, scss, md");
         _ignoredFolderPresets.Add("Rust / Tauri", "target, node_modules, dist, build, .git, .vscode, .idea, icons, gen, .github, coverage");
         _exclusionsPresets.Add("Rust / Tauri", "");
 
         // Web
         string webIgnored = "node_modules, dist, build, .next, .nuxt, coverage, .git, .vscode, .idea";
-        _presets.Add("Web (TypeScript / React)", "ts, tsx, jsx, html, css, scss, less, json, vue, svelte");
+        _presets.Add("Web (TypeScript / React)", "ts, tsx, jsx, html, css, scss, less, json, vue, svelte, md");
         _ignoredFolderPresets.Add("Web (TypeScript / React)", webIgnored);
         _exclusionsPresets.Add("Web (TypeScript / React)", "");
 
-        _presets.Add("Web (JavaScript / Classic)", "js, mjs, html, css, json");
+        _presets.Add("Web (JavaScript / Classic)", "js, mjs, html, css, json, md");
         _ignoredFolderPresets.Add("Web (JavaScript / Classic)", webIgnored);
         _exclusionsPresets.Add("Web (JavaScript / Classic)", "");
 
@@ -114,6 +114,7 @@ public class PresetManager {
 
     public void AddOrUpdatePreset(string name, string extensions, string ignoredFolders, string exclusions) {
         if (IsPresetBuiltIn(name)) return;
+
         _presets[name] = extensions;
         _ignoredFolderPresets[name] = ignoredFolders;
         _exclusionsPresets[name] = exclusions;
@@ -138,6 +139,7 @@ public class PresetManager {
 
     public void DeletePreset(string name) {
         if (IsPresetBuiltIn(name)) return;
+
         _presets.Remove(name);
         _ignoredFolderPresets.Remove(name);
         _exclusionsPresets.Remove(name);
@@ -181,7 +183,6 @@ public class PresetManager {
                     f.Extension.Equals(".c", StringComparison.OrdinalIgnoreCase) ||
                     f.Extension.Equals(".h", StringComparison.OrdinalIgnoreCase)
                 );
-
                 if (hasGdExtension || hasSConstruct || hasCppSource) {
                     return "Godot Engine (GDExtension / C++)";
                 }
@@ -199,7 +200,6 @@ public class PresetManager {
                 f.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) &&
                 f.DirectoryName != null && f.DirectoryName.EndsWith("Packages", StringComparison.OrdinalIgnoreCase)
             );
-
             if ((hasUnityAssets && hasUnityProjectSettings) || (hasUnityAssets && hasUnityScenesOrPrefabs) || hasUnityManifest) {
                 return "Unity Engine";
             }
@@ -225,28 +225,28 @@ public class PresetManager {
 
             // Java (Maven / Gradle)
             bool hasJavaBuild = fileNames.Contains("pom.xml") ||
-                                fileNames.Contains("build.gradle") ||
-                                fileNames.Contains("build.gradle.kts") ||
-                                fileNames.Contains("settings.gradle") ||
-                                fileNames.Contains("settings.gradle.kts") ||
-                                fileNames.Contains("gradlew") ||
-                                fileNames.Contains("mvnw");
+                fileNames.Contains("build.gradle") ||
+                fileNames.Contains("build.gradle.kts") ||
+                fileNames.Contains("settings.gradle") ||
+                fileNames.Contains("settings.gradle.kts") ||
+                fileNames.Contains("gradlew") ||
+                fileNames.Contains("mvnw");
 
             // Go (Golang)
             bool hasGoMod = fileNames.Contains("go.mod") ||
-                            fileNames.Contains("go.sum") ||
-                            fileNames.Contains("go.work");
+                fileNames.Contains("go.sum") ||
+                fileNames.Contains("go.work");
 
             // Python
             bool hasPythonConfig = fileNames.Contains("pyproject.toml") ||
-                                   fileNames.Contains("requirements.txt") ||
-                                   fileNames.Contains("setup.py") ||
-                                   fileNames.Contains("setup.cfg") ||
-                                   fileNames.Contains("Pipfile") ||
-                                   fileNames.Contains("environment.yml") ||
-                                   fileNames.Contains("poetry.lock") ||
-                                   dirNames.Contains("venv") ||
-                                   dirNames.Contains(".venv");
+                fileNames.Contains("requirements.txt") ||
+                fileNames.Contains("setup.py") ||
+                fileNames.Contains("setup.cfg") ||
+                fileNames.Contains("Pipfile") ||
+                fileNames.Contains("environment.yml") ||
+                fileNames.Contains("poetry.lock") ||
+                dirNames.Contains("venv") ||
+                dirNames.Contains(".venv");
 
             // Rust (Plain Cargo)
             bool hasCargoToml = fileNames.Contains("Cargo.toml") || fileNames.Contains("Cargo.lock");

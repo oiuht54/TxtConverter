@@ -4,8 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using TxtConverter.Core;
-using TxtConverter.Core.Enums;
 using TxtConverter.Core.Logic;
+using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
 namespace TxtConverter.Cli.Commands;
@@ -21,7 +21,12 @@ internal sealed class ConvertCommand : CliCommand {
         "The output folder is <path>/" + ProjectConstants.OutputDirName + " unless --output is given.";
 
     public override IReadOnlyList<OptionDef> Options => ProjectOptions.BuildWithSelection(
-        new OptionDef { Name = "compression", Short = 'c', TakesValue = true, ValueName = "none|smart|maximum", Description = "Token compression level (default: from settings)" },
+        new OptionDef { Name = "compress", Short = 'c', TakesValue = false, Negatable = true, Description = "Enable or disable token compression (default: from settings)" },
+        new OptionDef { Name = "compact-whitespace", TakesValue = false, Negatable = true, Description = "Compact whitespace and indentation (default: from settings)" },
+        new OptionDef { Name = "optimize-scenes", TakesValue = false, Negatable = true, Description = "Optimize Godot/Unity scenes and project configs (default: from settings)" },
+        new OptionDef { Name = "strip-geometry-blobs", TakesValue = false, Negatable = true, Description = "Replace raw Godot mesh/collision packed arrays with size markers (default: from settings)" },
+        new OptionDef { Name = "compact-json", TakesValue = false, Negatable = true, Description = "Compact JSON data files (default: from settings)" },
+        new OptionDef { Name = "strip-comments", TakesValue = false, Negatable = true, Description = "Strip comments and Python docstrings (default: from settings)" },
         new OptionDef { Name = "structure", TakesValue = false, Negatable = true, Description = "Embed the file structure map in the report" },
         new OptionDef { Name = "compact-structure", TakesValue = false, Negatable = true, Description = "Collapse stub entries in the structure map" },
         new OptionDef { Name = "merged", TakesValue = false, Negatable = true, Description = "Generate the single merged source file" },
@@ -31,10 +36,25 @@ internal sealed class ConvertCommand : CliCommand {
 
     public override async Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
         var prefs = ctx.Prefs;
+        if (args.Positional.Count > 0 && args.Flag("compress") == true &&
+            (args.Positional[0].Equals("none", StringComparison.OrdinalIgnoreCase) ||
+             args.Positional[0].Equals("smart", StringComparison.OrdinalIgnoreCase) ||
+             args.Positional[0].Equals("maximum", StringComparison.OrdinalIgnoreCase)) &&
+            !Directory.Exists(args.Positional[0])) {
+            throw CliException.Usage($"-c / --compress is a boolean flag and no longer accepts '{args.Positional[0]}'. Use --compress or --no-compress.");
+        }
+
         EnsureNoExtraArgs(args, 1);
 
-        // Validate the value options before touching the file system so bad input fails fast.
-        CompressionLevel compression = args.EnumValue<CompressionLevel>("compression") ?? prefs.GetCompressionLevel();
+        CompressionOptions baseOpts = prefs.GetCompressionOptions();
+        CompressionOptions compression = new(
+            Enabled: args.Flag("compress") ?? baseOpts.Enabled,
+            CompactWhitespace: args.Flag("compact-whitespace") ?? baseOpts.CompactWhitespace,
+            OptimizeEngineScenes: args.Flag("optimize-scenes") ?? baseOpts.OptimizeEngineScenes,
+            StripGeometryBlobs: args.Flag("strip-geometry-blobs") ?? baseOpts.StripGeometryBlobs,
+            CompactJson: args.Flag("compact-json") ?? baseOpts.CompactJson,
+            StripComments: args.Flag("strip-comments") ?? baseOpts.StripComments
+        );
 
         var project = await ProjectResolver.ResolveAsync(args, ctx);
         ProjectResolver.ApplySelectionFlags(args, project, ctx);
@@ -58,7 +78,9 @@ internal sealed class ConvertCommand : CliCommand {
 
         ctx.Log.Detail($"Preset: {project.PresetName}{(project.PresetAutoDetected ? " (auto-detected)" : "")}");
         ctx.Log.Detail($"Files found: {project.FoundFiles.Count}, merged in full: {project.SelectedForMerge.Count}, stubs: {project.FoundFiles.Count - project.SelectedForMerge.Count}");
-        ctx.Log.Detail($"Compression: {compression}, merged file: {(genMerged ? "on" : "off")}");
+        ctx.Log.Detail($"Compression: {compression.ToTelemetryString()}, merged file: {(genMerged ? "on" : "off")}");
+
+        var compressionJson = CompressionToJson(compression);
 
         if (args.Flag("dry-run") == true) {
             if (ctx.Json) {
@@ -72,7 +94,7 @@ internal sealed class ConvertCommand : CliCommand {
                     { "filesFound", project.FoundFiles.Count },
                     { "filesMerged", project.SelectedForMerge.Count },
                     { "filesStubbed", project.FoundFiles.Count - project.SelectedForMerge.Count },
-                    { "compression", compression },
+                    { "compression", compressionJson },
                     { "generateStructure", genStructure },
                     { "generateMerged", genMerged },
                     { "files", project.FoundFiles.Select(project.Relative).ToList() }
@@ -121,12 +143,10 @@ internal sealed class ConvertCommand : CliCommand {
             { "files_merged", project.SelectedForMerge.Count },
             { "duration_ms", (long)stopwatch.Elapsed.TotalMilliseconds },
             { "preset", project.PresetName },
-            { "compression", compression.ToString() }
+            { "compression", compression.ToTelemetryString() }
         });
 
         var artifacts = DescribeOutput(outputDir, project);
-
-        // Remember the folder and preset like the GUI does, so a later run without arguments works.
         prefs.SetLastSourceDir(project.RootPath);
         prefs.SetLastPreset(project.PresetName);
 
@@ -140,7 +160,7 @@ internal sealed class ConvertCommand : CliCommand {
                 { "filesFound", project.FoundFiles.Count },
                 { "filesMerged", project.SelectedForMerge.Count },
                 { "filesStubbed", project.FoundFiles.Count - project.SelectedForMerge.Count },
-                { "compression", compression },
+                { "compression", compressionJson },
                 { "durationMs", (long)stopwatch.Elapsed.TotalMilliseconds },
                 { "artifacts", artifacts }
             });
@@ -154,6 +174,15 @@ internal sealed class ConvertCommand : CliCommand {
 
         return ExitCodes.Success;
     }
+
+    private static Dictionary<string, object?> CompressionToJson(CompressionOptions compression) => new() {
+        { "enabled", compression.Enabled },
+        { "compactWhitespace", compression.CompactWhitespace },
+        { "optimizeEngineScenes", compression.OptimizeEngineScenes },
+        { "stripGeometryBlobs", compression.StripGeometryBlobs },
+        { "compactJson", compression.CompactJson },
+        { "stripComments", compression.StripComments }
+    };
 
     private static List<string> DescribeOutput(string outputDir, ResolvedProject project) {
         var artifacts = new List<string>();

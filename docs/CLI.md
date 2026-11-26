@@ -179,38 +179,50 @@ anchored at the project root. A trailing `/` means "everything inside".
 
 List files contain one entry per line, `#` starts a comment, and entries may be paths or globs.
 
-### Output options
+### Output & compression options
 
 | Option | Description |
 |---|---|
-| `-c, --compression <none\|smart\|maximum>` | Token compression mode for this run (default: the saved mode, see below) |
+| `-c, --compress` / `--no-compress` | Enable or disable token compression for this run (default: from settings) |
+| `--compact-whitespace` / `--no-compact-whitespace` | Compact whitespace and indentation (default: from settings, on) |
+| `--optimize-scenes` / `--no-optimize-scenes` | Optimize Godot/Unity scenes and project configs (default: from settings, on) |
+| `--strip-geometry-blobs` / `--no-strip-geometry-blobs` | Replace raw Godot mesh/collision packed arrays with size markers (default: from settings, on) |
+| `--compact-json` / `--no-compact-json` | Compact JSON data files (default: from settings, on) |
+| `--strip-comments` / `--no-strip-comments` | Strip comments and Python docstrings (default: from settings, off) |
 | `--structure` / `--no-structure` | Embed the file structure map in the report |
 | `--compact-structure` / `--no-compact-structure` | Collapse stub entries in the structure map |
 | `--merged` / `--no-merged` | Generate the single merged source file |
 | `-o, --output <dir>` | Output directory (default: `<project>/_ConvertedToTxt`), relative paths are resolved against the project |
 | `--dry-run` | Print what would be converted and where, write nothing |
 
-### Compression modes
+### Token compression flags
 
-| Mode | Effect |
-|---|---|
-| `none` | Original file contents, verbose report headers (`FILE: path`) |
-| `smart` | Removes excessive empty lines, normalizes line endings — safe for any project |
-| `maximum` | Removes comments and formatting, flattens indentation and applies engine specific optimizers (Godot `@Repeated(n)` + type aliases, Unity YAML, C# compaction) |
+Token compression is controlled by a master switch (`--compress` / `--no-compress`) and five
+orthogonal flags that default to the saved **Conversion Settings**:
 
-**Two ways to select the mode**, from the most specific to the most general:
+| Flag | Default | Effect |
+|---|---|---|
+| `--compress` | `on` | Master toggle; `--no-compress` keeps original content and verbose report headers (`FILE: path`) |
+| `--compact-whitespace` | `on` | Collapses empty lines, folds lone `{` braces, and normalizes Python/GDScript/YAML indents to 1 space per level |
+| `--optimize-scenes` | `on` | Applies Godot AST compaction (`[ext]`, `[defs]` deduplication, `Transform3D` decomposition, `@Group(n)`), `project.godot` input compaction, and Unity YAML tree folding |
+| `--strip-geometry-blobs` | `on` | Replaces `PackedByteArray`, `PackedVector3Array`, `ArrayMesh._surfaces`, and `shadow_mesh` blobs with compact markers like `<Vec3[N]>` and `<Bytes:NB>` |
+| `--compact-json` | `on` | Lossless hybrid JSON formatter keeping small primitives/arrays inline and formatting large trees compactly |
+| `--strip-comments` | `off` | Strips comments and Python top-level docstrings safely using string-aware lexers (preserves `#define`, `#FF00FF`, URLs) |
+
+**Two ways to configure compression**, from the most specific to the most general:
 
 ```bat
 REM 1. per run (highest priority)
-TxtConverter.exe convert MyGame --compression maximum
+TxtConverter.exe convert MyGame --compress --strip-comments
+TxtConverter.exe convert MyGame --no-compress
 
-REM 2. stored default - shared with the GUI Conversion Settings dialog
-TxtConverter.exe config set compression maximum
-TxtConverter.exe config get compression
+REM 2. stored defaults - shared with the GUI Conversion Settings dialog
+TxtConverter.exe config set strip-comments on
+TxtConverter.exe config get compress
 ```
 
-The stored value is only used when no `--compression` option is given, so scripts and one-off runs never
-change the global default.
+Stored values are only used when the matching CLI flag is not passed, so one-off runs never overwrite
+the global defaults.
 
 ### Examples
 
@@ -218,8 +230,8 @@ change the global default.
 REM Everything, default settings (identical to pressing START CONVERSION in the GUI)
 TxtConverter.exe convert "C:\Projects\MyGame"
 
-REM Only the player scripts, max compression, everything else as stubs
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/player/**" -c maximum
+REM Only the player scripts, strip comments as well, everything else as stubs
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/player/**" --compress --strip-comments
 
 REM Preview first, then really convert into a custom folder
 TxtConverter.exe convert "C:\Projects\MyGame" --include "*.cs" --dry-run
@@ -313,14 +325,14 @@ Keys are grouped in `config list`:
 | Group | Keys |
 |---|---|
 | General | `language`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset` |
-| Conversion settings | `compression` (`none`/`smart`/`maximum`), `generate-structure`, `compact-mode`, `generate-merged` |
+| Conversion settings | `compress`, `compact-whitespace`, `optimize-scenes`, `strip-geometry-blobs`, `compact-json`, `strip-comments`, `generate-structure`, `compact-mode`, `generate-merged` |
 
 The **Conversion settings** group is the CLI equivalent of the GUI "Conversion Settings" dialog: change a
 value once and both front ends use it.
 
 ```bat
 TxtConverter.exe config set global-ignored-folders "bin, obj, .git, venv"
-TxtConverter.exe config set compression maximum
+TxtConverter.exe config set strip-comments on
 TxtConverter.exe config set language ru
 ```
 
@@ -361,17 +373,22 @@ runs the **production code** against it, then checks the results:
 | `runtime` | .NET runtime and version information |
 | `settings` | `settings.json` is readable and the saved language is valid |
 | `localization` | English **and** Russian resource dictionaries load (headless pack URIs) |
-| `presets` | Built-in and custom presets are loaded |
+| `presets` | Built-in and custom presets are loaded (including `md`) |
 | `auto-detect` | `project.godot` is detected as the `Godot Engine` preset |
 | `scan` | Extension filter, ignored folders (`_ConvertedToTxt`, `.godot`) and the black list |
-| `compression` | None/Smart/Maximum levels, including the Godot `@Repeated(n)` scene optimizer |
-| `compression-mode` | Selecting a mode really changes the report (`none` vs `maximum` size and format) |
+| `markdown-filter` | `.md` files strictly follow the active extension list (no hardcoded bypass) |
+| `compression` | Compression master switch, whitespace compaction, `--strip-comments`, and `@Group(3)` scene grouping |
+| `godot-ast` | Godot `[ext]`/`[defs]` deduplication, geometry blob elision, multiline strings, `Transform3D` decomposition, and nested hierarchy |
+| `code-compressors` | Python docstring/indent compaction and C-style `#define`/URL string safety |
+| `json-godot-cfg` | Lossless hybrid JSON compaction and `project.godot` `Key(87/W)` compaction |
+| `compression-mode` | Disabled vs enabled compression changes report header format, scene optimization, and output size |
 | `glob-matching` | `--include` patterns (`*.gd`, `scripts/**`, `**/*.tscn`, `vendor/`) |
 | `exclusions` | Preset exclusions, `--exclude` and global exclusions are merged (never replaced) |
 | `presets-show` | `presets show <unknown>` returns exit code 4 |
 | `update-options` | `update check --open` is accepted |
 | `no-ai-feature` | Verifies `ai` command, `--ai-*` flags, `config reset`, and `ai.*` keys are rejected |
-| `legacy-settings` | Verifies old `settings.json` payloads containing legacy AI fields deserialize cleanly |
+| `legacy-settings` | Verifies legacy `settings.json` payloads (`Compression: 0/2` and AI fields) migrate cleanly |
+| `no-compression-enum` | Verifies removed `--compression` / `-c <mode>` and `config compression` are rejected |
 | `convert-merged` | Structure map, full file contents and stub markers in the merged report |
 | `text-only-output` | Verifies no PDF files are generated and removed `--pdf` / `--pdf-mode` flags are rejected |
 | `update-check` | GitHub release query (only with `--online`) |
@@ -390,18 +407,6 @@ TxtConverter.exe test --quiet
 
 REM full report, including the GitHub release check
 TxtConverter.exe test --online --json
-```
-
-Typical output:
-
-```
-  [PASS] runtime           .NET 10.0.9 (win-x64)
-  [PASS] localization      en + ru resource dictionaries loaded
-  [PASS] compression       gd none 43B / smart 40B / max 39B, tscn 208B -> 50B
-  [PASS] compression-mode  none 2 KB vs maximum 1 KB (Godot optimizer applied)
-  [PASS] convert-merged    _SelfTest_Full_Source_code.txt (1927 B) + 8 txt files
-  [SKIP] update-check      network checks disabled (use --online)
-All 16 checks passed (1 skipped).
 ```
 
 ---
@@ -428,7 +433,7 @@ $files = TxtConverter.exe scan . --json --quiet | ConvertFrom-Json
 ```bat
 echo scripts/gameplay/** > keep.txt
 echo assets/art/**     >> keep.txt
-TxtConverter.exe convert . --select none --include-file keep.txt -c maximum
+TxtConverter.exe convert . --select none --include-file keep.txt --compress --strip-comments
 ```
 
 ### Watch a folder and re-convert on every change

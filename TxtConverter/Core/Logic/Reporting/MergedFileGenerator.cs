@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using TxtConverter.Core.Enums;
+using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
 namespace TxtConverter.Core.Logic.Reporting;
@@ -18,7 +18,7 @@ public class MergedFileGenerator {
     private readonly string _projectName;
     private readonly Dictionary<string, string> _processedFilesMap;
     private readonly HashSet<string> _filesSelectedForMerge;
-    private readonly CompressionLevel _compressionLevel;
+    private readonly CompressionOptions _compressionOptions;
     private readonly string _structureContent;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryContents;
 
@@ -26,14 +26,14 @@ public class MergedFileGenerator {
         string sourceDirPath,
         Dictionary<string, string> processedFilesMap,
         HashSet<string> filesSelectedForMerge,
-        CompressionLevel compressionLevel,
+        CompressionOptions compressionOptions,
         string structureContent,
         IReadOnlyDictionary<string, string>? inMemoryContents = null) {
         _sourceDirPath = sourceDirPath;
         _projectName = Path.GetFileName(sourceDirPath);
         _processedFilesMap = processedFilesMap;
         _filesSelectedForMerge = filesSelectedForMerge;
-        _compressionLevel = compressionLevel;
+        _compressionOptions = compressionOptions;
         _structureContent = structureContent;
         _inMemoryContents = inMemoryContents;
     }
@@ -46,7 +46,7 @@ public class MergedFileGenerator {
         sb.AppendLine();
 
         // 2. Project Header Details
-        if (_compressionLevel != CompressionLevel.None) {
+        if (_compressionOptions.Enabled) {
             sb.Append($"# Project: {_projectName}\n\n");
         }
         else {
@@ -74,15 +74,13 @@ public class MergedFileGenerator {
             string processedPath = entry.Value;
             string relPath = Path.GetRelativePath(_sourceDirPath, originalPath).Replace("\\", "/");
 
-            // Format numbered header block
-            if (_compressionLevel != CompressionLevel.None) {
+            if (_compressionOptions.Enabled) {
                 sb.Append($"\n{index}. >>> {relPath}\n");
             }
             else {
                 sb.Append($"\n{index}. --- {string.Format(Loc("report_file_header"), relPath)} ---\n");
             }
 
-            // Append code or Stub message
             if (_filesSelectedForMerge.Contains(originalPath)) {
                 try {
                     string content;
@@ -99,12 +97,10 @@ public class MergedFileGenerator {
                 }
             }
             else {
-                // Localized Omitted Stub Warning
                 sb.Append(Loc("report_omitted")).Append("\n\n");
             }
         }
 
-        // 5. Save output file
         File.WriteAllText(outputFilePath, sb.ToString(), Encoding.UTF8);
     }
 

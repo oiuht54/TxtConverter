@@ -25,14 +25,14 @@ This project is a complete rewrite of the original Java version.
 ---
 
 ## 🔥 Unique Feature: Godot Scene Optimizer
-**TxtConverter** features a **unique compression algorithm** specifically designed for **Godot Engine** (`.tscn`, `.tres`) files.
+**TxtConverter** features a **unique compression algorithm** specifically designed for **Godot Engine** (`.tscn`, `.tres`, `project.godot`) files.
 
-Standard Godot scene files are very verbose and consume a huge amount of LLM context tokens. Our "Maximum" compression mode parses the structure and applies semantic optimization:
+Standard Godot scene files are very verbose and consume a huge amount of LLM context tokens. Our Godot AST optimizer parses the scene tree and applies semantic optimization:
 
-1.  **Smart Abbreviation:** Replaces long type names with short aliases (e.g., `MeshInstance3D` → `Mesh`, `CollisionShape3D` → `ColShape`).
-2.  **Vector Compaction:** Compresses `Vector3(0, 1, 0)` into compact arrays `[0,1,0]` and removes unnecessary whitespace.
-3.  **Property Shortening:** `transform` → `xt`, `position` → `pos`, `rotation_degrees` → `rot`.
-4.  **Repetition Collapse:** If the algorithm detects multiple identical nodes (e.g., a grid of 100 tiles), it collapses them into a single syntax: `@Repeated(100) "Mesh"`.
+1.  **Smart Abbreviation & Resource Deduplication:** Maps external resources (`[ext]`), deduplicates repeated sub-resources (`[defs]` with `$D0` handles), and shortens verbose type names (`MeshInstance3D` → `Mesh`, `CollisionShape3D` → `ColShape`).
+2.  **Transform3D & Vector Compaction:** Compresses `Vector3(0, 1, 0)` into `[0,1,0]` and decomposes `Transform3D(...)` into concise `pos:[...] rot:[...] scale:[...]` entries.
+3.  **Geometry Blob Elision:** Replaces massive `PackedByteArray`, `PackedVector3Array`, and `ArrayMesh._surfaces` payloads with compact size markers (`<Vec3[N]>`, `<Bytes:NB>`).
+4.  **Lossless Grouping:** Collapses runs of identical leaf siblings into `@Group(N)` blocks while preserving every node's name and transform.
 
 **Result:** A `.tscn` file that used to take **5000 tokens** can be compressed to **~500 tokens**, while keeping the hierarchy fully understandable for the AI.
 
@@ -54,9 +54,13 @@ The application fully supports **English** and **Russian** languages.
 *   **Smart Persistence:** The app remembers your last used folder, settings, and window position.
 
 ### 🧠 Optimization for LLMs (AI)
-*   **Token Compression:**
-    *   **Smart:** Removes excessive empty lines and normalizes line endings (`LF`).
-    *   **Maximum:** Removes all comments, formatting, and applies specific optimizers (like the Godot one mentioned above).
+*   **Granular Token Compression (Checkbox-driven):**
+    *   **Master Switch (`--compress`):** Enable or disable all token compression cleanly.
+    *   **Whitespace & Indentation:** Collapses blank lines, folds braces, and normalizes Python/GDScript/YAML indentation.
+    *   **Engine Scenes & Configs:** Godot AST & `project.godot` compaction + Unity YAML hierarchy folding.
+    *   **Geometry Blob Stripping:** Replaces raw mesh/collision packed arrays with compact size markers.
+    *   **JSON Compaction:** Lossless hybrid JSON formatter keeping small primitives/arrays inline.
+    *   **Strip Comments & Docstrings (Optional, off by default):** String-aware lexer removes comments and Python docstrings without breaking `#define`, hex colors, or URLs.
 *   **Smart Merging:** You can choose which files to include **fully** and which to keep as **stubs**.
     *   *Example:* If a file is found but not selected for merging, the report will contain: `(Stub)`. This gives the AI context about the file's existence without wasting tokens on its content.
 
@@ -84,8 +88,8 @@ The application fully supports **English** and **Russian** languages.
 REM Full reference: docs/CLI.md
 TxtConverter.exe test                                              REM verify the installation
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
-TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
+TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" --compress
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --strip-comments --dry-run
 TxtConverter.exe update check --open
 ```
 
@@ -100,13 +104,12 @@ TxtConverter.exe update check --open
 | `test` | Self test: builds a sample project and verifies the whole pipeline |
 
 *   **Scriptable selection:** globs (`--include "src/**"`), or path lists (`--include-file`).
-*   **Compression mode:** per run (`--compression maximum`) or stored once
-    (`config set compression maximum`) — shared with the GUI Conversion Settings.
+*   **Granular compression flags:** toggle per run (`--compress`, `--no-compress`, `--strip-comments`, `--no-strip-geometry-blobs`, ...) or store defaults once (`config set strip-comments on`) — shared with the GUI Conversion Settings.
 *   **CI friendly:** `--json` output, progress on stderr, meaningful exit codes, `--quiet`.
 *   **Interactive console:** after a command finishes the window stays open (`Press any key to return to
     the command prompt...`); it is skipped automatically for redirected/piped output, `--json` and
     `--quiet`, and can be disabled with `--no-pause`.
-*   **Shared settings:** presets, compression level and custom presets are identical in the GUI and in the CLI.
+*   **Shared settings:** presets, compression flags and custom presets are identical in the GUI and in the CLI.
 *   📖 Full documentation: [docs/CLI.md](docs/CLI.md)
 
 ---
@@ -119,7 +122,7 @@ TxtConverter.exe update check --open
 4.  The app will try to **Auto-Detect** the preset.
 5.  Click **"Rescan"** (if not triggered automatically).
 6.  (Optional) Click **"Select Files..."** to check only the scripts you need in full.
-7.  Select **Compression Level** (Recommended: *Smart* for code, *Maximum* for huge scenes).
+7.  Open **"Conversion Settings"** to toggle compression options (whitespace, scenes, geometry blobs, JSON, comments).
 8.  Click the big blue button **"START CONVERSION"**.
 
 ---
@@ -138,14 +141,14 @@ TxtConverter.exe update check --open
 ---
 
 ## 🔥 Уникальная фишка: Godot Scene Optimizer
-В **TxtConverter** встроен **уникальный алгоритм сжатия**, разработанный специально для файлов **Godot Engine** (`.tscn`, `.tres`).
+В **TxtConverter** встроен **уникальный алгоритм сжатия**, разработанный специально для файлов **Godot Engine** (`.tscn`, `.tres`, `project.godot`).
 
-Файлы сцен Godot обычно очень объемные и быстро "съедают" контекст нейросети. Режим сжатия **"Максимум"** применяет семанческую оптимизацию:
+Файлы сцен Godot обычно очень объемные и быстро "съедают" контекст нейросети. Наш AST-оптимизатор разбирает сцену и применяет семантическую оптимизацию:
 
-1.  **Умные сокращения:** Заменяет длинные названия типов на короткие алиасы (напр. `MeshInstance3D` → `Mesh`, `CollisionShape3D` → `ColShape`).
-2.  **Сжатие векторов:** Превращает `Vector3(0, 1, 0)` в компактные массивы `[0,1,0]` без лишних пробелов.
-3.  **Сокращение свойств:** `transform` → `xt`, `position` → `pos`.
-4.  **Сворачивание повторов:** Если алгоритм находит множество одинаковых узлов (например, тайлы карты), он сворачивает их в одну строку: `@Repeated(100) "Mesh"`.
+1.  **Умные сокращения и дедупликация:** Выносит внешние ресурсы (`[ext]`), дедуплицирует одинаковые подресурсы (`[defs]` со ссылками `$D0`) и сокращает длинные имена типов (`MeshInstance3D` → `Mesh`, `CollisionShape3D` → `ColShape`).
+2.  **Сжатие Transform3D и векторов:** Превращает `Vector3(0, 1, 0)` в `[0,1,0]`, а `Transform3D(...)` — в компактные `pos:[...] rot:[...] scale:[...]`.
+3.  **Скрытие бинарных и геометрических блобов:** Заменяет огромные `PackedByteArray`, `PackedVector3Array` и `ArrayMesh._surfaces` на маркеры размера (`<Vec3[N]>`, `<Bytes:NB>`).
+4.  **Группировка без потери данных:** Сворачивает серии однотипных соседних узлов в блок `@Group(N)` с сохранением имени и позиции каждого узла.
 
 **Результат:** Файл сцены, который занимал **5000 токенов**, сжимается до **~500 токенов**, при этом ИИ прекрасно понимает структуру сцены.
 
@@ -166,9 +169,13 @@ TxtConverter.exe update check --open
 *   **Сохранение настроек:** Программа запоминает последнюю папку, пресет и галочки настроек.
 
 ### 🧠 Оптимизация для LLM (ИИ)
-*   **Сжатие токенов:**
-    *   **Умное:** Удаляет лишние пустые строки, нормализует переносы строк (`LF`).
-    *   **Максимум:** Агрессивное сжатие, удаление комментариев и использование спец. алгоритмов для движков.
+*   **Гибкое сжатие токенов (настраивается чекбоксами):**
+    *   **Общий переключатель:** Включение и отключение сжатия токенов.
+    *   **Пробелы и отступы:** Удаление лишних пустых строк и компактные отступы для Python/GDScript/YAML.
+    *   **Сцены и конфиги движков:** Оптимизатор сцен Godot, `project.godot` и иерархии Unity YAML.
+    *   **Сырые массивы геометрии:** Замена `Packed*Array` и меш-буферов на маркеры размера.
+    *   **Компактный JSON:** Полноценный безпотерьный форматер JSON.
+    *   **Комментарии и докстринги (по желанию, выключено по умолчанию):** Аккуратное удаление комментариев с защитой строковых литералов, `#define` и URL.
 *   **Умное слияние:** Выбор файлов, которые нужны **полностью**, и файлов, которые нужны только как **заглушки** (для контекста).
 
 ### ⚙️ Пресеты
@@ -186,8 +193,8 @@ TxtConverter.exe update check --open
 REM Полная справка: docs/CLI.md
 TxtConverter.exe test                                              REM проверить установку
 TxtConverter.exe scan "C:\Projects\MyGame" --stats
-TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" -c maximum
-TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --dry-run
+TxtConverter.exe convert "C:\Projects\MyGame" --preset "Godot Engine" --compress
+TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/**" --strip-comments --dry-run
 TxtConverter.exe update check --open
 ```
 
@@ -202,10 +209,9 @@ TxtConverter.exe update check --open
 | `test` | Самопроверка: создаёт тестовый проект и проверяет весь конвейер |
 
 *   **Выбор файлов в скриптах:** маски (`--include "src/**"`), или список путей (`--include-file`).
-*   **Режим сжатия:** на каждый запуск (`--compression maximum`) или сохранить один раз
-    (`config set compression maximum`) — общий с окном программы.
+*   **Гибкие флаги сжатия:** на каждый запуск (`--compress`, `--no-compress`, `--strip-comments`, `--no-strip-geometry-blobs`, ...) или сохранить один раз (`config set strip-comments on`) — общие с окном программы.
 *   **Для CI:** вывод `--json`, прогресс в stderr, понятные коды возврата, `--quiet`.
-*   **Общие настройки:** пресеты, уровень сжатия и свои пресеты одинаковы для окна и для консоли.
+*   **Общие настройки:** пресеты, параметры сжатия и свои пресеты одинаковы для окна и для консоли.
 *   📖 Полная документация: [docs/CLI.md](docs/CLI.md)
 
 ---

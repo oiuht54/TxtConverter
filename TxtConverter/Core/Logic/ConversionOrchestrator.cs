@@ -6,9 +6,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using TxtConverter.Core.Enums;
 using TxtConverter.Core.Logic.Processing;
 using TxtConverter.Core.Logic.Reporting;
+using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
 namespace TxtConverter.Core.Logic;
@@ -18,8 +18,7 @@ namespace TxtConverter.Core.Logic;
 /// Coordinates Scanner -> Processor -> Generators.
 /// Embeds structure report inline to avoid separate messy files.
 /// </summary>
-public class ConversionOrchestrator
-{
+public class ConversionOrchestrator {
     private readonly string _sourceDirPath;
     private readonly List<string> _filesToProcess;
     private readonly HashSet<string> _filesSelectedForMerge;
@@ -28,7 +27,7 @@ public class ConversionOrchestrator
     // Config
     private readonly bool _genStructure;
     private readonly bool _compactMode;
-    private readonly CompressionLevel _compressionLevel;
+    private readonly CompressionOptions _compressionOptions;
     private readonly bool _genMerged;
     private readonly string? _outputDirectory;
 
@@ -42,24 +41,23 @@ public class ConversionOrchestrator
         List<string> ignoredFolders,
         bool genStructure,
         bool compactMode,
-        CompressionLevel compressionLevel,
+        CompressionOptions compressionOptions,
         bool genMerged,
-        string? outputDirectory = null)
-    {
+        string? outputDirectory = null) {
         _sourceDirPath = sourceDirPath;
         _filesToProcess = filesToProcess;
         _filesSelectedForMerge = filesSelectedForMerge;
         _ignoredFolders = ignoredFolders;
         _genStructure = genStructure;
         _compactMode = compactMode;
-        _compressionLevel = compressionLevel;
+        _compressionOptions = compressionOptions;
         _genMerged = genMerged;
         _outputDirectory = outputDirectory;
-        _processor = new FileContentProcessor(_compressionLevel);
+
+        _processor = new FileContentProcessor(_compressionOptions);
     }
 
-    private string ResolveOutputDirectory()
-    {
+    private string ResolveOutputDirectory() {
         if (string.IsNullOrWhiteSpace(_outputDirectory))
             return Path.Combine(_sourceDirPath, ProjectConstants.OutputDirName);
         return Path.IsPathRooted(_outputDirectory)
@@ -67,10 +65,8 @@ public class ConversionOrchestrator
             : Path.Combine(_sourceDirPath, _outputDirectory);
     }
 
-    public async Task RunAsync(IProgress<double> progress, IProgress<string> status)
-    {
-        await Task.Run(() =>
-        {
+    public async Task RunAsync(IProgress<double> progress, IProgress<string> status) {
+        await Task.Run(() => {
             status.Report(Loc("task_preparing"));
 
             // 1. Prepare Output Folder
@@ -80,38 +76,29 @@ public class ConversionOrchestrator
             var processedFilesMap = new ConcurrentDictionary<string, string>();
             var inMemoryContents = new ConcurrentDictionary<string, string>();
 
-            // Generate unique names to prevent overwriting of files with same names in different subfolders
             var uniqueNamesMap = GenerateUniqueFileNames(_filesToProcess);
-
             int total = _filesToProcess.Count;
             int count = 0;
             var lastReportTime = DateTime.MinValue;
             var reportLock = new object();
 
-            // 2. Parallel Processing Files Loop (Saturates SSD I/O queue and leverages all CPU cores)
-            Parallel.ForEach(_filesToProcess, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, sourceFile =>
-            {
+            // 2. Parallel Processing Files Loop
+            Parallel.ForEach(_filesToProcess, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, sourceFile => {
                 string uniqueName = uniqueNamesMap[sourceFile];
                 string destFileName = uniqueName.ToLower().EndsWith(".md") ? uniqueName : uniqueName + ".txt";
                 string destFile = Path.Combine(outputDir, destFileName);
-                string compressedContent;
 
-                try
-                {
-                    // Unified Processing Logic (Reads, Normalizes, Compresses)
+                string compressedContent;
+                try {
                     compressedContent = _processor.ReadAndProcess(sourceFile);
                     File.WriteAllText(destFile, compressedContent, Encoding.UTF8);
                 }
-                catch (Exception ex)
-                {
-                    // Fallback to simple copy if processing fails
-                    try
-                    {
+                catch (Exception ex) {
+                    try {
                         File.Copy(sourceFile, destFile, true);
                         compressedContent = File.ReadAllText(destFile, Encoding.UTF8);
                     }
-                    catch
-                    {
+                    catch {
                         compressedContent = string.Empty;
                     }
                     System.Diagnostics.Debug.WriteLine($"Processing error for {Path.GetFileName(sourceFile)}: {ex.Message}");
@@ -122,12 +109,9 @@ public class ConversionOrchestrator
 
                 int current = Interlocked.Increment(ref count);
 
-                // Throttled UI reporting to prevent WPF Dispatcher queue saturation
-                lock (reportLock)
-                {
+                lock (reportLock) {
                     var now = DateTime.UtcNow;
-                    if ((now - lastReportTime).TotalMilliseconds >= 50 || current == total)
-                    {
+                    if ((now - lastReportTime).TotalMilliseconds >= 50 || current == total) {
                         lastReportTime = now;
                         progress.Report((double)current / total);
                         status.Report(string.Format(Loc("task_processing"), Path.GetFileName(sourceFile)));
@@ -140,32 +124,31 @@ public class ConversionOrchestrator
 
             // 3. Generate Structure Report
             string structureContent = "";
-            if (_genStructure)
-            {
+            if (_genStructure) {
                 status.Report(Loc("task_generating_structure"));
                 var structureGen = new StructureReportGenerator(
                     _sourceDirPath,
                     finalFilesMap.Keys.ToHashSet(),
                     _filesSelectedForMerge,
                     _ignoredFolders,
-                    _compressionLevel,
+                    _compressionOptions,
                     _compactMode
                 );
                 structureContent = structureGen.Generate();
             }
 
-            // 4. Generate Merged File using In-Memory Content (zero redundant disk re-reads)
+            // 4. Generate Merged File using In-Memory Content
             string projectName = Path.GetFileName(_sourceDirPath);
-            if (_genMerged && finalFilesMap.Count > 0)
-            {
+            if (_genMerged && finalFilesMap.Count > 0) {
                 status.Report(Loc("task_merging"));
                 string outputFileName = "_" + projectName + ProjectConstants.MergedFileSuffix;
                 string destPath = Path.Combine(outputDir, outputFileName);
+
                 var mergedGen = new MergedFileGenerator(
                     _sourceDirPath,
                     finalFilesMap,
                     _filesSelectedForMerge,
-                    _compressionLevel,
+                    _compressionOptions,
                     structureContent,
                     finalContentsMap
                 );
@@ -177,38 +160,32 @@ public class ConversionOrchestrator
         });
     }
 
-    private Dictionary<string, string> GenerateUniqueFileNames(List<string> sourceFiles)
-    {
+    private Dictionary<string, string> GenerateUniqueFileNames(List<string> sourceFiles) {
         var result = new Dictionary<string, string>();
         var fileNameGroups = sourceFiles.GroupBy(f => Path.GetFileName(f)).ToList();
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var group in fileNameGroups)
-        {
-            if (group.Count() == 1)
-            {
+        foreach (var group in fileNameGroups) {
+            if (group.Count() == 1) {
                 string destName = group.Key;
                 int counter = 1;
-                while (usedNames.Contains(destName))
-                {
+                while (usedNames.Contains(destName)) {
                     destName = $"{Path.GetFileNameWithoutExtension(group.Key)}_{counter}{Path.GetExtension(group.Key)}";
                     counter++;
                 }
                 result[group.First()] = destName;
                 usedNames.Add(destName);
             }
-            else
-            {
-                foreach (var file in group)
-                {
+            else {
+                foreach (var file in group) {
                     string baseName = group.Key;
                     string dir = Path.GetDirectoryName(file) ?? string.Empty;
                     string parentFolder = Path.GetFileName(dir);
                     string destName = string.IsNullOrEmpty(parentFolder) ? baseName : $"{parentFolder}_{baseName}";
+
                     int counter = 1;
                     string finalName = destName;
-                    while (usedNames.Contains(finalName))
-                    {
+                    while (usedNames.Contains(finalName)) {
                         finalName = $"{Path.GetFileNameWithoutExtension(destName)}_{counter}{Path.GetExtension(destName)}";
                         counter++;
                     }
@@ -217,20 +194,16 @@ public class ConversionOrchestrator
                 }
             }
         }
-
         return result;
     }
 
-    private void PrepareOutputDirectory(string path)
-    {
-        if (Directory.Exists(path))
-        {
+    private void PrepareOutputDirectory(string path) {
+        if (Directory.Exists(path)) {
             var dir = new DirectoryInfo(path);
             foreach (var file in dir.GetFiles()) file.Delete();
             foreach (var sub in dir.GetDirectories()) sub.Delete(true);
         }
-        else
-        {
+        else {
             Directory.CreateDirectory(path);
         }
     }

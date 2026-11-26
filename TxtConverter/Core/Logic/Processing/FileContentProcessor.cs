@@ -1,44 +1,38 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
-using TxtConverter.Core.Enums;
+using TxtConverter.Core.Models;
 
 namespace TxtConverter.Core.Logic.Processing;
 
 /// <summary>
 /// A unified service to read and process file content.
-/// It encapsulates File IO, Line Ending Normalization, and Strategy execution.
+/// Encapsulates File IO, line ending normalization, and strategy execution.
 /// </summary>
-public class FileContentProcessor
-{
-    private readonly CompressionLevel _compressionLevel;
+public class FileContentProcessor {
+    private readonly CompressionOptions _options;
 
-    public FileContentProcessor(CompressionLevel compressionLevel)
-    {
-        _compressionLevel = compressionLevel;
+    public FileContentProcessor(CompressionOptions options) {
+        _options = options;
     }
 
     /// <summary>
-    /// Reads the file at the given path and applies the configured compression.
+    /// Reads the file at the given path and applies the configured compression options.
     /// </summary>
-    /// <param name="sourceFilePath">Absolute path to the source file.</param>
-    /// <returns>Processed content string.</returns>
-    public string ReadAndProcess(string sourceFilePath)
-    {
-        if (!File.Exists(sourceFilePath))
-        {
+    public string ReadAndProcess(string sourceFilePath) {
+        if (!File.Exists(sourceFilePath)) {
             throw new FileNotFoundException($"File not found: {sourceFilePath}");
         }
 
-        // 1. Read Content
         string content = File.ReadAllText(sourceFilePath, Encoding.UTF8);
+        return ProcessContent(content, sourceFilePath);
+    }
 
-        // 2. Normalize Line Endings (Critical for LLM consistency)
-        content = content.Replace("\r\n", "\n").Replace('\r', '\n');
-
-        // 3. Get Strategy
-        var strategy = CompressionFactory.GetStrategy(_compressionLevel, sourceFilePath);
-
-        // 4. Execute Strategy
-        return strategy.Process(content, sourceFilePath);
+    /// <summary>
+    /// Processes an in-memory file payload using the configured compression options.
+    /// </summary>
+    public string ProcessContent(string content, string virtualFilePath) {
+        string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+        var strategy = CompressionFactory.GetStrategy(_options, virtualFilePath);
+        return strategy.Process(normalized, virtualFilePath);
     }
 }

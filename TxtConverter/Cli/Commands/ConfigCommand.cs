@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
-using TxtConverter.Core.Enums;
 using TxtConverter.Services;
 
 namespace TxtConverter.Cli.Commands;
@@ -58,10 +57,26 @@ internal sealed class ConfigCommand : CliCommand {
                 if (!PresetManager.Instance.HasPreset(v)) throw CliException.NotFound($"Unknown preset '{v}'.");
                 p.SetLastPreset(v);
             }),
+
         // --- Conversion settings (the CLI twin of the "Conversion Settings" dialog) ---
-        new("compression", GroupConversion, "Token compression mode (none, smart, maximum)",
-            p => p.GetCompressionLevel().ToString(),
-            (p, v) => p.SetCompressionLevel(ParseEnum<CompressionLevel>(v))),
+        new("compress", GroupConversion, "Enable or disable token compression",
+            p => Bool(p.GetCompressionEnabled()),
+            (p, v) => p.SetCompressionEnabled(ParseBool(v))),
+        new("compact-whitespace", GroupConversion, "Compact whitespace and indentation",
+            p => Bool(p.GetCompactWhitespace()),
+            (p, v) => p.SetCompactWhitespace(ParseBool(v))),
+        new("optimize-scenes", GroupConversion, "Optimize Godot/Unity scenes and project configs",
+            p => Bool(p.GetOptimizeEngineScenes()),
+            (p, v) => p.SetOptimizeEngineScenes(ParseBool(v))),
+        new("strip-geometry-blobs", GroupConversion, "Replace raw Godot mesh/collision arrays with size markers",
+            p => Bool(p.GetStripGeometryBlobs()),
+            (p, v) => p.SetStripGeometryBlobs(ParseBool(v))),
+        new("compact-json", GroupConversion, "Compact JSON data files",
+            p => Bool(p.GetCompactJson()),
+            (p, v) => p.SetCompactJson(ParseBool(v))),
+        new("strip-comments", GroupConversion, "Strip comments and Python docstrings",
+            p => Bool(p.GetStripComments()),
+            (p, v) => p.SetStripComments(ParseBool(v))),
         new("generate-structure", GroupConversion, "Embed the file structure map in the report",
             p => Bool(p.GetGenerateStructure()),
             (p, v) => p.SetGenerateStructure(ParseBool(v))),
@@ -76,6 +91,7 @@ internal sealed class ConfigCommand : CliCommand {
     public override Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
         string action = args.Positional.Count > 0 ? args.Positional[0].ToLowerInvariant() : "list";
         if (args.Positional.Count > 0) args.Positional.RemoveAt(0);
+
         return Task.FromResult(action switch {
             "list" => List(ctx),
             "get" => Get(args, ctx),
@@ -166,20 +182,9 @@ internal sealed class ConfigCommand : CliCommand {
         }
     }
 
-    private static int ParseInt(string value) {
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
-            throw CliException.Usage($"Invalid number '{value}'.");
-        return parsed;
-    }
-
     private static string RequireEnum(string value, params string[] allowed) {
         if (!allowed.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
             throw CliException.Usage($"Invalid value '{value}'. Allowed: {string.Join(", ", allowed)}.");
         return value.Trim().ToLowerInvariant();
-    }
-
-    private static TEnum ParseEnum<TEnum>(string value) where TEnum : struct, Enum {
-        if (Enum.TryParse<TEnum>(value, true, out var parsed) && Enum.IsDefined(typeof(TEnum), parsed)) return parsed;
-        throw CliException.Usage($"Invalid value '{value}'. Allowed: {string.Join(", ", Enum.GetNames(typeof(TEnum)))}.");
     }
 }
