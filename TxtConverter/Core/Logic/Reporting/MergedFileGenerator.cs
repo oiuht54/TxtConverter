@@ -38,13 +38,11 @@ public class MergedFileGenerator {
         _inMemoryContents = inMemoryContents;
     }
 
-    public void Generate(string outputFilePath) {
+    public string Generate(string outputFilePath) {
         var sb = new StringBuilder();
-
         // 1. Refined Warning / Additional Information at the very top (Mixed-Case)
         sb.AppendLine(Loc("report_stub_warning"));
         sb.AppendLine();
-
         // 2. Project Header Details
         if (_compressionOptions.Enabled) {
             sb.Append($"# Project: {_projectName}\n\n");
@@ -53,7 +51,6 @@ public class MergedFileGenerator {
             sb.Append(string.Format(Loc("report_merged_header"), _projectName)).Append('\n');
             sb.Append(string.Format(Loc("report_generated_date"), DateTime.Now)).Append("\n\n");
         }
-
         // 3. Horizontal Project Structure Block
         if (!string.IsNullOrWhiteSpace(_structureContent)) {
             sb.Append(_structureContent);
@@ -61,26 +58,22 @@ public class MergedFileGenerator {
             sb.AppendLine("====================================================================");
             sb.AppendLine();
         }
-
         // 4. File Blocks - Sorted strictly to match exact indexing sequence
         var sortedEntries = _processedFilesMap
             .OrderBy(e => Path.GetRelativePath(_sourceDirPath, e.Key).Replace("\\", "/"), StringComparer.OrdinalIgnoreCase)
             .ToList();
-
         int index = 0;
         foreach (var entry in sortedEntries) {
             index++;
             string originalPath = entry.Key;
             string processedPath = entry.Value;
             string relPath = Path.GetRelativePath(_sourceDirPath, originalPath).Replace("\\", "/");
-
             if (_compressionOptions.Enabled) {
                 sb.Append($"\n{index}. >>> {relPath}\n");
             }
             else {
                 sb.Append($"\n{index}. --- {string.Format(Loc("report_file_header"), relPath)} ---\n");
             }
-
             if (_filesSelectedForMerge.Contains(originalPath)) {
                 try {
                     string content;
@@ -100,8 +93,9 @@ public class MergedFileGenerator {
                 sb.Append(Loc("report_omitted")).Append("\n\n");
             }
         }
-
-        File.WriteAllText(outputFilePath, sb.ToString(), Encoding.UTF8);
+        string finalContent = sb.ToString();
+        File.WriteAllText(outputFilePath, finalContent, Encoding.UTF8);
+        return finalContent;
     }
 
     private string Loc(string key) => LanguageManager.Instance.GetString(key);

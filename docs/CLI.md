@@ -12,9 +12,9 @@ TxtConverter.exe gui             -> graphical interface (explicit)
 
 The CLI is built from the same project and shipped in the same file as the GUI, so there is nothing extra
 to download, install or keep in sync. The whole conversion pipeline (presets, compression, structure maps,
-merged files, custom presets, settings, update checks) is available from
-the command line, and both front ends share the same `settings.json`. A few interactions are intentionally
-GUI-only; see [Intentional CLI differences](#intentional-cli-differences).
+merged files, custom presets, settings, update checks, and offline `o200k_base` / calibrated Gemini & Claude
+token counting) is available from the command line, and both front ends share the same `settings.json`. A few
+interactions are intentionally GUI-only; see [Intentional CLI differences](#intentional-cli-differences).
 
 ---
 
@@ -60,7 +60,7 @@ The result is always written to `<project>/_ConvertedToTxt` unless `--output` sa
 | Command | Description |
 |---|---|
 | `convert [path]` | Full pipeline: scan → file selection → txt / merged reports |
-| `scan [path]` | List (and count) the files a conversion would pick up |
+| `scan [path]` | List (and count) the files and tokens a conversion would pick up |
 | `detect [path]` | Show the preset the auto detection selects |
 | `presets <list\|show\|save\|delete>` | Manage built-in and custom presets |
 | `config <list\|get\|set\|path>` | Read/write the settings shared with the GUI |
@@ -139,6 +139,10 @@ TxtConverter.exe convert [path] [options]
 
 Scans the project, compresses every matching file and writes the results into the output folder.
 Files that are not selected are still listed in the report, but only as stubs, exactly like in the GUI.
+Token counts are never written into `_Full_Source_code.txt` or `_FileStructure.md`; instead,
+`convert` reports exact (`openai`) or calibrated (`gemini`, `claude`, prefixed with `~`) token summaries,
+report overhead estimates in `--dry-run`, compression savings, merged/per-file totals, and the top 5 largest
+files in console output and additive `--json` fields.
 
 ### Project options
 
@@ -183,6 +187,7 @@ List files contain one entry per line, `#` starts a comment, and entries may be 
 
 | Option | Description |
 |---|---|
+| `--tokenizer <openai\|gemini\|claude>` | Token counter profile for this run (default: from settings) |
 | `-c, --compress` / `--no-compress` | Enable or disable token compression for this run (default: from settings) |
 | `--compact-whitespace` / `--no-compact-whitespace` | Compact whitespace and indentation (default: from settings, on) |
 | `--optimize-scenes` / `--no-optimize-scenes` | Optimize Godot/Unity scenes and project configs (default: from settings, on) |
@@ -193,7 +198,35 @@ List files contain one entry per line, `#` starts a comment, and entries may be 
 | `--compact-structure` / `--no-compact-structure` | Collapse stub entries in the structure map |
 | `--merged` / `--no-merged` | Generate the single merged source file |
 | `-o, --output <dir>` | Output directory (default: `<project>/_ConvertedToTxt`), relative paths are resolved against the project |
-| `--dry-run` | Print what would be converted and where, write nothing |
+| `--dry-run` | Print what would be converted, per-file/report token estimates, and top largest files; write nothing |
+
+### Token count reporting (`convert`)
+
+In text mode, `convert` (and `convert --dry-run`) prints:
+
+* Selected token count (plus raw token count and percentage saved when compression reduces size),
+* In `--dry-run`: estimated report tokens (`Estimated report tokens (<profile>): ...`) including report preamble, structure map, file headers, and stub lines,
+* After conversion: total merged report tokens (`Merged report tokens (<profile>): ...`) when `--merged` is enabled, or total per-file output tokens (`Per-file output tokens (<profile>): ...`) when `--no-merged` is used,
+* Top 5 largest files by token count with `[F]`/`[E]` status tags.
+
+Calibrated profiles (`gemini`, `claude`) prefix displayed token values with `~` in text output while `--json` continues to emit integer counts.
+
+In `--json` mode, `convert` includes these additive token properties alongside all existing fields:
+
+| Field | Scope | Description |
+|---|---|---|
+| `tokenizer` | `convert`, `--dry-run` | Active tokenizer profile config key (`openai`, `gemini`, `claude`) |
+| `tokensTotalRaw` | `convert`, `--dry-run` | Total raw tokens across all scanned files |
+| `tokensTotal` | `convert`, `--dry-run` | Total processed tokens across all scanned files |
+| `tokensSelectedRaw` | `convert`, `--dry-run` | Raw tokens for `[F]` selected files |
+| `tokensSelected` | `convert`, `--dry-run` | Processed tokens for `[F]` selected files |
+| `tokensReportOverhead` | `--dry-run` | Framing, structure map, file header, and stub token overhead |
+| `tokensEstimatedReport` | `--dry-run` | Estimated total merged report tokens (`tokensSelected` + `tokensReportOverhead`) |
+| `tokensEstimatedRawReport` | `--dry-run` | Estimated uncompressed merged report tokens |
+| `tokensSavedPercent` | `convert`, `--dry-run` | Token reduction percentage across selected files |
+| `tokensPerFileTotal` | `convert` | Total processed tokens across all per-file `.txt` outputs |
+| `tokensMergedReport` | `convert` | Exact/profile-calibrated tokens of the generated merged report (`null` when `--no-merged`) |
+| `largestFiles` | `convert`, `--dry-run` | Top 5 largest files (`path`, `tokens`, `rawTokens`, `selected`) |
 
 ### Token compression flags
 
@@ -233,6 +266,9 @@ TxtConverter.exe convert "C:\Projects\MyGame"
 REM Only the player scripts, strip comments as well, everything else as stubs
 TxtConverter.exe convert "C:\Projects\MyGame" --include "scripts/player/**" --compress --strip-comments
 
+REM Estimate tokens for Gemini before converting
+TxtConverter.exe convert "C:\Projects\MyGame" --tokenizer gemini --dry-run
+
 REM Preview first, then really convert into a custom folder
 TxtConverter.exe convert "C:\Projects\MyGame" --include "*.cs" --dry-run
 TxtConverter.exe convert "C:\Projects\MyGame" --include "*.cs" -o reports/latest
@@ -255,12 +291,25 @@ All project and selection options of `convert` are supported, plus:
 
 | Option | Description |
 |---|---|
-| `--stats` | Print a summary grouped by extension |
+| `--tokenizer <openai\|gemini\|claude>` | Token counter profile for this run (default: from settings) |
+| `--stats` | Print a summary grouped by extension (with file counts, token counts, report estimate, and top 5 largest files) |
 | `--limit <n>` | Print at most `n` paths |
+
+In default (non-`--stats`) text mode, **stdout** emits only the `[F]` / `[E]` file paths so downstream
+piping stays clean, while the token summary, estimated report tokens, and top 5 largest files are printed to **stderr** (and muted
+under `--quiet`). With `--stats`, the extension table (file counts + tokens), selected/total token summary,
+estimated report tokens (with files + framing overhead breakdown), and top 5 largest files are printed on stdout.
+
+In `--json` mode, `scan` preserves all existing fields (`byExtension`, `files`, etc.) and adds:
+`tokenizer`, `tokensTotalRaw`, `tokensTotal`, `tokensSelectedRaw`, `tokensSelected`,
+`tokensReportOverhead`, `tokensEstimatedReport`, `tokensEstimatedRawReport`, `tokensSavedPercent`,
+`tokensByExtension`, and `largestFiles` (up to 5 entries).
 
 ```bat
 TxtConverter.exe scan . --stats
+TxtConverter.exe scan . --tokenizer claude --stats
 TxtConverter.exe scan . --select none --include "**/*.gd" --quiet
+TxtConverter.exe scan . --json --quiet
 ```
 
 ---
@@ -324,13 +373,14 @@ Keys are grouped in `config list`:
 
 | Group | Keys |
 |---|---|
-| General | `language`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset` |
+| General | `language`, `tokenizer`, `telemetry`, `global-ignored-folders`, `global-excluded-paths`, `last-source-dir`, `last-preset` |
 | Conversion settings | `compress`, `compact-whitespace`, `optimize-scenes`, `strip-geometry-blobs`, `compact-json`, `strip-comments`, `generate-structure`, `compact-mode`, `generate-merged` |
 
 The **Conversion settings** group is the CLI equivalent of the GUI "Conversion Settings" dialog: change a
 value once and both front ends use it.
 
 ```bat
+TxtConverter.exe config set tokenizer gemini
 TxtConverter.exe config set global-ignored-folders "bin, obj, .git, venv"
 TxtConverter.exe config set strip-comments on
 TxtConverter.exe config set language ru
@@ -372,12 +422,15 @@ runs the **production code** against it, then checks the results:
 |---|---|
 | `runtime` | .NET runtime and version information |
 | `settings` | `settings.json` is readable and the saved language is valid |
-| `localization` | English **and** Russian resource dictionaries load (headless pack URIs) |
+| `localization` | English **and** Russian resource dictionaries load, including tokenizer profile and report estimate UI/log strings |
 | `presets` | Built-in and custom presets are loaded (including `md`) |
+| `token-counter` | Offline `o200k_base` counting, `FormatCompact` rules, and calibrated Gemini/Claude profile estimators (`split_digits`, code/non-ASCII calibration, profile parsing) |
+| `tree-node-tokens` | `FileTreeNode` recursive token totals, partial/checked/unchecked rollups, and `SelectedTokenCount` updates |
 | `auto-detect` | `project.godot` is detected as the `Godot Engine` preset |
 | `scan` | Extension filter, ignored folders (`_ConvertedToTxt`, `.godot`) and the black list |
 | `markdown-filter` | `.md` files strictly follow the active extension list (no hardcoded bypass) |
 | `compression` | Compression master switch, whitespace compaction, `--strip-comments`, and `@Group(3)` scene grouping |
+| `token-analysis` | `ProjectTokenAnalyzer` raw vs. compressed savings, descending top-5 ordering, and unreadable-file resilience |
 | `godot-ast` | Godot `[ext]`/`[defs]` deduplication, geometry blob elision, multiline strings, `Transform3D` decomposition, and nested hierarchy |
 | `code-compressors` | Python docstring/indent compaction and C-style `#define`/URL string safety |
 | `json-godot-cfg` | Lossless hybrid JSON compaction and `project.godot` `Key(87/W)` compaction |
@@ -391,6 +444,10 @@ runs the **production code** against it, then checks the results:
 | `no-compression-enum` | Verifies removed `--compression` / `-c <mode>` and `config compression` are rejected |
 | `convert-merged` | Structure map, full file contents and stub markers in the merged report |
 | `text-only-output` | Verifies no PDF files are generated and removed `--pdf` / `--pdf-mode` flags are rejected |
+| `token-merged-report` | Verifies `ConversionSummary.MergedReportTokens` matches exact merged report tokens without injecting token headers into `_Full_Source_code.txt` |
+| `cli-tokens-json` | Verifies `scan --json` and `convert --dry-run --json` preserve existing fields and emit additive token metrics |
+| `token-report-overhead` | Verifies `ReportTokenEstimator` matches actual `MergedReportTokens` within tolerance, counts framing/stubs at 0 selected files, and zeros overhead when `--no-merged` |
+| `tokenizer-profiles` | Verifies `TokenizerProfile` settings deserialization, `scan --tokenizer gemini --json` additive fields, and rejection of invalid `--tokenizer` values |
 | `update-check` | GitHub release query (only with `--online`) |
 
 * The temporary project is deleted afterwards, use `--keep` to inspect it.
@@ -425,7 +482,7 @@ TxtConverter.exe test --online --json
 
 ```powershell
 $files = TxtConverter.exe scan . --json --quiet | ConvertFrom-Json
-"TxtConverter will merge $($files.filesMerged) of $($files.filesFound) files"
+"TxtConverter will merge $($files.filesMerged) of $($files.filesFound) files ($($files.tokensSelected) file tokens, $($files.tokensEstimatedReport) report tokens)"
 ```
 
 ### Prepare only the part of a monorepo you care about

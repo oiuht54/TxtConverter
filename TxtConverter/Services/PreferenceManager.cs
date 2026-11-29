@@ -17,12 +17,15 @@ public class PresetModel {
 
 public class AppSettings {
     public string Language { get; set; } = ProjectConstants.LangEn;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public TokenizerProfile TokenizerProfile { get; set; } = TokenizerProfile.OpenAiO200k;
+
     public string LastSourceDir { get; set; } = string.Empty;
     public string LastPreset { get; set; } = "Unity Engine";
     public bool GenerateStructure { get; set; } = false;
     public bool CompactMode { get; set; } = true;
     public bool GenerateMerged { get; set; } = true;
-
     public bool CompressionEnabled { get; set; } = true;
     public bool CompactWhitespace { get; set; } = true;
     public bool OptimizeEngineScenes { get; set; } = true;
@@ -93,7 +96,6 @@ public class PreferenceManager {
             if (!hasCompressionEnabled && loaded.ExtensionData != null) {
                 foreach (var kvp in loaded.ExtensionData) {
                     if (!kvp.Key.Equals("Compression", StringComparison.OrdinalIgnoreCase)) continue;
-
                     JsonElement el = kvp.Value;
                     if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int num)) {
                         loaded.CompressionEnabled = num != 0;
@@ -146,6 +148,7 @@ public class PreferenceManager {
         try {
             var settingsClone = new AppSettings {
                 Language = _settings.Language,
+                TokenizerProfile = _settings.TokenizerProfile,
                 LastSourceDir = _settings.LastSourceDir,
                 LastPreset = _settings.LastPreset,
                 GenerateStructure = _settings.GenerateStructure,
@@ -174,6 +177,9 @@ public class PreferenceManager {
     // --- Getters / Setters ---
     public string GetLanguage() => _settings.Language;
     public void SetLanguage(string lang) { _settings.Language = lang; Save(); }
+
+    public TokenizerProfile GetTokenizerProfile() => _settings.TokenizerProfile;
+    public void SetTokenizerProfile(TokenizerProfile profile) { _settings.TokenizerProfile = profile; Save(); }
 
     public string GetLastSourceDir() => _settings.LastSourceDir;
     public void SetLastSourceDir(string path) { _settings.LastSourceDir = path; Save(); }

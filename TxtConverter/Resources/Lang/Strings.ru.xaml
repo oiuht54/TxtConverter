@@ -38,12 +38,26 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="ui_status_ready">Готов к работе</s:String>
 <s:String x:Key="ui_status_waiting">Ожидание действий</s:String>
 <s:String x:Key="ui_status_scanning">Сканирование...</s:String>
+<s:String x:Key="ui_status_counting_tokens">Подсчёт токенов...</s:String>
 <s:String x:Key="ui_status_converting">Конвертация...</s:String>
 <s:String x:Key="ui_status_done">Готово</s:String>
 <s:String x:Key="ui_status_error">Ошибка</s:String>
+<!-- Token Summary -->
+<s:String x:Key="ui_tokens_summary_empty">Токены: —</s:String>
+<s:String x:Key="ui_tokens_summary_selected">Выбрано: {0}/{1} файлов • {2} токенов</s:String>
+<s:String x:Key="ui_tokens_summary_selected_saved">Выбрано: {0}/{1} файлов • {2} токенов (оригинал: {3}, -{4}%)</s:String>
+<s:String x:Key="ui_tokens_footer_format">{0} из {1} ({2} ток.)</s:String>
+<s:String x:Key="ui_tokens_footer_profile_format">{0} из {1} ({2} ток. — {3})</s:String>
+<s:String x:Key="ui_tokenizer_openai">OpenAI (o200k_base — точный)</s:String>
+<s:String x:Key="ui_tokenizer_gemini">Google Gemini (калиброванная оценка)</s:String>
+<s:String x:Key="ui_tokenizer_claude">Anthropic Claude (калиброванная оценка)</s:String>
+<s:String x:Key="ui_tokenizer_short_openai">OpenAI o200k</s:String>
+<s:String x:Key="ui_tokenizer_short_gemini">Google Gemini (оценка)</s:String>
+<s:String x:Key="ui_tokenizer_short_claude">Anthropic Claude (оценка)</s:String>
 <!-- Settings Window -->
 <s:String x:Key="ui_settings_general">Общие</s:String>
 <s:String x:Key="ui_settings_lang">Язык интерфейса:</s:String>
+<s:String x:Key="ui_settings_tokenizer">Профиль счётчика токенов:</s:String>
 <s:String x:Key="ui_settings_telemetry">Отправлять анонимную статистику</s:String>
 <s:String x:Key="ui_settings_close">Закрыть</s:String>
 <!-- About & Credits -->
@@ -67,6 +81,15 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="log_result_path">Результат в папке: {0}</s:String>
 <s:String x:Key="log_conversion_error">КРИТИЧЕСКАЯ ОШИБКА КОНВЕРТАЦИИ: {0}</s:String>
 <s:String x:Key="log_update_found">Доступно новое обновление: {0}</s:String>
+<s:String x:Key="log_tokens_scan_summary">Токены (выбранные): {0}</s:String>
+<s:String x:Key="log_tokens_scan_summary_saved">Токены (выбранные): {0} (оригинал: {1}, сжатие {2}%)</s:String>
+<s:String x:Key="log_tokens_scan_total">Токены (всего найдено): {0}</s:String>
+<s:String x:Key="log_tokens_top_files">Топ-{0} самых крупных файлов по токенам:</s:String>
+<s:String x:Key="log_tokens_merged_report">Токены итогового отчёта: {0}</s:String>
+<s:String x:Key="log_tokens_per_file_total">Сумма токенов во всех отдельных файлах: {0}</s:String>
+<s:String x:Key="log_tokens_estimated_report">Оценка итогового отчёта ({0}): {1}</s:String>
+<s:String x:Key="log_tokens_estimated_report_saved">Оценка итогового отчёта ({0}): {1} (оригинал: {2}, сжатие {3}%)</s:String>
+<s:String x:Key="log_tokens_report_breakdown">  Контент файлов: {0} + шапка/структура/заглушки: {1}</s:String>
 <!-- Report Messages -->
 <s:String x:Key="report_structure_header"># Структура скопированных файлов</s:String>
 <s:String x:Key="report_merged_header">Единый файл с полным кодом проекта ({0})</s:String>
@@ -85,6 +108,7 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="task_processing">Обработка: {0}</s:String>
 <s:String x:Key="task_generating_structure">Генерация файла структуры...</s:String>
 <s:String x:Key="task_merging">Сборка единого файла...</s:String>
+<s:String x:Key="task_counting_tokens">Подсчёт токенов...</s:String>
 <s:String x:Key="task_done">Готово!</s:String>
 <!-- Tooltips and Dialog Localization keys -->
 <s:String x:Key="ui_save_preset_tooltip">Сохранить/Обновить пресет</s:String>

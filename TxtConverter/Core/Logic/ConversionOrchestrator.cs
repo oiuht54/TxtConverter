@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TxtConverter.Core.Logic.Processing;
 using TxtConverter.Core.Logic.Reporting;
+using TxtConverter.Core.Logic.Tokens;
 using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
@@ -30,6 +31,7 @@ public class ConversionOrchestrator {
     private readonly CompressionOptions _compressionOptions;
     private readonly bool _genMerged;
     private readonly string? _outputDirectory;
+    private readonly TokenizerProfile _tokenizerProfile;
 
     // Services
     private readonly FileContentProcessor _processor;
@@ -43,7 +45,8 @@ public class ConversionOrchestrator {
         bool compactMode,
         CompressionOptions compressionOptions,
         bool genMerged,
-        string? outputDirectory = null) {
+        string? outputDirectory = null,
+        TokenizerProfile tokenizerProfile = TokenizerProfile.OpenAiO200k) {
         _sourceDirPath = sourceDirPath;
         _filesToProcess = filesToProcess;
         _filesSelectedForMerge = filesSelectedForMerge;
@@ -53,7 +56,7 @@ public class ConversionOrchestrator {
         _compressionOptions = compressionOptions;
         _genMerged = genMerged;
         _outputDirectory = outputDirectory;
-
+        _tokenizerProfile = tokenizerProfile;
         _processor = new FileContentProcessor(_compressionOptions);
     }
 
@@ -65,22 +68,27 @@ public class ConversionOrchestrator {
             : Path.Combine(_sourceDirPath, _outputDirectory);
     }
 
-    public async Task RunAsync(IProgress<double> progress, IProgress<string> status) {
-        await Task.Run(() => {
+    public async Task<ConversionSummary> RunAsync(IProgress<double> progress, IProgress<string> status) {
+        return await Task.Run(() => {
             status.Report(Loc("task_preparing"));
 
             // 1. Prepare Output Folder
             string outputDir = ResolveOutputDirectory();
             PrepareOutputDirectory(outputDir);
 
-            var processedFilesMap = new ConcurrentDictionary<string, string>();
-            var inMemoryContents = new ConcurrentDictionary<string, string>();
-
+            var processedFilesMap = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var inMemoryContents = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var tokenMetricsMap = new ConcurrentDictionary<string, FileTokenMetrics>(StringComparer.OrdinalIgnoreCase);
             var uniqueNamesMap = GenerateUniqueFileNames(_filesToProcess);
+
             int total = _filesToProcess.Count;
             int count = 0;
             var lastReportTime = DateTime.MinValue;
             var reportLock = new object();
+
+            if (total > 0) {
+                TokenCounter.WarmUp();
+            }
 
             // 2. Parallel Processing Files Loop
             Parallel.ForEach(_filesToProcess, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, sourceFile => {
@@ -90,8 +98,17 @@ public class ConversionOrchestrator {
 
                 string compressedContent;
                 try {
-                    compressedContent = _processor.ReadAndProcess(sourceFile);
+                    (string rawNormalized, string processed) = _processor.ReadAndProcessWithRaw(sourceFile);
+                    compressedContent = processed;
                     File.WriteAllText(destFile, compressedContent, Encoding.UTF8);
+
+                    long rawTokens = TokenCounter.CountTokens(rawNormalized, _tokenizerProfile);
+                    long processedTokens = (!_compressionOptions.Enabled ||
+                        ReferenceEquals(compressedContent, rawNormalized) ||
+                        string.Equals(compressedContent, rawNormalized, StringComparison.Ordinal))
+                        ? rawTokens
+                        : TokenCounter.CountTokens(compressedContent, _tokenizerProfile);
+                    tokenMetricsMap[sourceFile] = new FileTokenMetrics(sourceFile, rawTokens, processedTokens);
                 }
                 catch (Exception ex) {
                     try {
@@ -101,6 +118,8 @@ public class ConversionOrchestrator {
                     catch {
                         compressedContent = string.Empty;
                     }
+                    long fallbackTokens = TokenCounter.CountTokens(compressedContent, _tokenizerProfile);
+                    tokenMetricsMap[sourceFile] = new FileTokenMetrics(sourceFile, fallbackTokens, fallbackTokens);
                     System.Diagnostics.Debug.WriteLine($"Processing error for {Path.GetFileName(sourceFile)}: {ex.Message}");
                 }
 
@@ -108,7 +127,6 @@ public class ConversionOrchestrator {
                 inMemoryContents[sourceFile] = compressedContent;
 
                 int current = Interlocked.Increment(ref count);
-
                 lock (reportLock) {
                     var now = DateTime.UtcNow;
                     if ((now - lastReportTime).TotalMilliseconds >= 50 || current == total) {
@@ -119,8 +137,8 @@ public class ConversionOrchestrator {
                 }
             });
 
-            var finalFilesMap = new Dictionary<string, string>(processedFilesMap);
-            var finalContentsMap = new Dictionary<string, string>(inMemoryContents);
+            var finalFilesMap = new Dictionary<string, string>(processedFilesMap, StringComparer.OrdinalIgnoreCase);
+            var finalContentsMap = new Dictionary<string, string>(inMemoryContents, StringComparer.OrdinalIgnoreCase);
 
             // 3. Generate Structure Report
             string structureContent = "";
@@ -128,7 +146,7 @@ public class ConversionOrchestrator {
                 status.Report(Loc("task_generating_structure"));
                 var structureGen = new StructureReportGenerator(
                     _sourceDirPath,
-                    finalFilesMap.Keys.ToHashSet(),
+                    finalFilesMap.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
                     _filesSelectedForMerge,
                     _ignoredFolders,
                     _compressionOptions,
@@ -138,12 +156,12 @@ public class ConversionOrchestrator {
             }
 
             // 4. Generate Merged File using In-Memory Content
+            long? mergedReportTokens = null;
             string projectName = Path.GetFileName(_sourceDirPath);
             if (_genMerged && finalFilesMap.Count > 0) {
                 status.Report(Loc("task_merging"));
                 string outputFileName = "_" + projectName + ProjectConstants.MergedFileSuffix;
                 string destPath = Path.Combine(outputDir, outputFileName);
-
                 var mergedGen = new MergedFileGenerator(
                     _sourceDirPath,
                     finalFilesMap,
@@ -152,12 +170,62 @@ public class ConversionOrchestrator {
                     structureContent,
                     finalContentsMap
                 );
-                mergedGen.Generate(destPath);
+                string mergedContent = mergedGen.Generate(destPath);
+                status.Report(Loc("task_counting_tokens"));
+                mergedReportTokens = TokenCounter.CountTokens(mergedContent, _tokenizerProfile);
             }
+
+            long totalRawTokens = 0;
+            long totalProcessedTokens = 0;
+            long selectedRawTokens = 0;
+            long selectedProcessedTokens = 0;
+
+            foreach (FileTokenMetrics metrics in tokenMetricsMap.Values) {
+                totalRawTokens += metrics.RawTokens;
+                totalProcessedTokens += metrics.ProcessedTokens;
+                if (_filesSelectedForMerge.Contains(metrics.FilePath)) {
+                    selectedRawTokens += metrics.RawTokens;
+                    selectedProcessedTokens += metrics.ProcessedTokens;
+                }
+            }
+
+            IEnumerable<FileTokenMetrics> topSource = (_genMerged && _filesSelectedForMerge.Count > 0)
+                ? tokenMetricsMap.Values.Where(m => _filesSelectedForMerge.Contains(m.FilePath))
+                : tokenMetricsMap.Values;
+
+            List<FileTokenMetrics> topLargestFiles = topSource
+                .OrderByDescending(m => m.ProcessedTokens)
+                .ThenByDescending(m => m.RawTokens)
+                .ThenBy(m => GetRelativePathSafe(m.FilePath), StringComparer.OrdinalIgnoreCase)
+                .Take(5)
+                .ToList();
+
+            int filesMerged = _filesSelectedForMerge.Count(f => finalFilesMap.ContainsKey(f));
 
             status.Report(Loc("task_done"));
             progress.Report(1.0);
+
+            return new ConversionSummary(
+                FilesProcessed: finalFilesMap.Count,
+                FilesMerged: filesMerged,
+                TotalRawTokens: totalRawTokens,
+                TotalProcessedTokens: totalProcessedTokens,
+                SelectedRawTokens: selectedRawTokens,
+                SelectedProcessedTokens: selectedProcessedTokens,
+                PerFileTotalTokens: totalProcessedTokens,
+                MergedReportTokens: mergedReportTokens,
+                TopLargestFiles: topLargestFiles,
+                TokenizerProfile: _tokenizerProfile);
         });
+    }
+
+    private string GetRelativePathSafe(string filePath) {
+        try {
+            return Path.GetRelativePath(_sourceDirPath, filePath).Replace('\\', '/');
+        }
+        catch {
+            return filePath;
+        }
     }
 
     private Dictionary<string, string> GenerateUniqueFileNames(List<string> sourceFiles) {
@@ -182,7 +250,6 @@ public class ConversionOrchestrator {
                     string dir = Path.GetDirectoryName(file) ?? string.Empty;
                     string parentFolder = Path.GetFileName(dir);
                     string destName = string.IsNullOrEmpty(parentFolder) ? baseName : $"{parentFolder}_{baseName}";
-
                     int counter = 1;
                     string finalName = destName;
                     while (usedNames.Contains(finalName)) {

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using TxtConverter.Core.Logic.Tokens;
+using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
 namespace TxtConverter.Cli.Commands;
@@ -39,6 +41,9 @@ internal sealed class ConfigCommand : CliCommand {
         new("language", GroupGeneral, "Report/UI language (en, ru)",
             p => p.GetLanguage(),
             (p, v) => p.SetLanguage(RequireEnum(v, "en", "ru"))),
+        new("tokenizer", GroupGeneral, "Token counter profile (openai, gemini, claude)",
+            p => TokenCounter.ToConfigKey(p.GetTokenizerProfile()),
+            (p, v) => p.SetTokenizerProfile(ParseTokenizer(v))),
         new("telemetry", GroupGeneral, "Anonymous usage statistics",
             p => Bool(p.GetTelemetryEnabled()),
             (p, v) => p.SetTelemetryEnabled(ParseBool(v))),
@@ -91,7 +96,6 @@ internal sealed class ConfigCommand : CliCommand {
     public override Task<int> ExecuteAsync(ParsedArgs args, CliContext ctx) {
         string action = args.Positional.Count > 0 ? args.Positional[0].ToLowerInvariant() : "list";
         if (args.Positional.Count > 0) args.Positional.RemoveAt(0);
-
         return Task.FromResult(action switch {
             "list" => List(ctx),
             "get" => Get(args, ctx),
@@ -111,7 +115,6 @@ internal sealed class ConfigCommand : CliCommand {
             });
             return ExitCodes.Success;
         }
-
         ctx.Log.Line("Settings file: " + PreferenceManager.Instance.SettingsPath);
         ctx.Log.Section($"Settings ({Keys.Count})");
         foreach (string group in GroupOrder) {
@@ -186,5 +189,14 @@ internal sealed class ConfigCommand : CliCommand {
         if (!allowed.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
             throw CliException.Usage($"Invalid value '{value}'. Allowed: {string.Join(", ", allowed)}.");
         return value.Trim().ToLowerInvariant();
+    }
+
+    private static TokenizerProfile ParseTokenizer(string value) {
+        try {
+            return TokenCounter.ParseProfile(value);
+        }
+        catch (ArgumentException ex) {
+            throw CliException.Usage(ex.Message);
+        }
     }
 }

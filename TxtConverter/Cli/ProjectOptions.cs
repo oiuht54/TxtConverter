@@ -53,6 +53,10 @@ internal static class ProjectOptions {
     public static List<OptionDef> BuildWithSelection(params OptionDef[] extra) {
         var list = new List<OptionDef>(Common);
         list.AddRange(Selection);
+        list.Add(new OptionDef {
+            Name = "tokenizer", TakesValue = true, ValueName = "openai|gemini|claude",
+            Description = "Token counter profile for this run (default: from settings)"
+        });
         list.AddRange(extra);
         return list;
     }

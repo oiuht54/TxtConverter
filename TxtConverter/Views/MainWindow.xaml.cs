@@ -1,35 +1,53 @@
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.ComponentModel;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using TxtConverter.Core;
 using TxtConverter.Core.Logic;
 using TxtConverter.Core.Logic.Processing;
+using TxtConverter.Core.Logic.Tokens;
 using TxtConverter.Core.Models;
 using TxtConverter.Services;
 
 namespace TxtConverter.Views;
 
 public partial class MainWindow : Window {
+    private static readonly Brush EmptySummaryBrush = CreateFrozenBrush(0x88, 0x88, 0x88);
+    private static readonly Brush ActiveSummaryBrush = CreateFrozenBrush(0x4E, 0xC9, 0xB0);
+
     private List<string> _allFoundFiles = new();
-    private HashSet<string> _filesSelectedForMerge = new();
+    private HashSet<string> _filesSelectedForMerge = new(StringComparer.OrdinalIgnoreCase);
     private bool _isProcessing;
-    private CancellationTokenSource? _prewarmCts;
+    private ProjectTokenAnalysisResult? _tokenAnalysis;
+    private CancellationTokenSource? _analysisCts;
+    private ReportOverheadPlan? _overheadPlan;
+    private ReportOverheadPlan? _rawOverheadPlan;
+    private List<string> _lastIgnoredFolders = new();
+    private long? _lastExactMergedTokens;
 
     public MainWindow() {
         InitializeComponent();
         SetupPresets();
         LoadPreferences();
+        UpdateTokenSummaryIndicator();
         Log(Loc("log_app_ready"));
         Log(Loc("log_credits"));
+    }
+
+    private static Brush CreateFrozenBrush(byte r, byte g, byte b) {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e) {
@@ -42,7 +60,6 @@ public partial class MainWindow : Window {
             Log(" Auto-scan on startup initiated...");
             Rescan_Click(this, new RoutedEventArgs());
         }
-
         _ = CheckForUpdatesAsync();
     }
 
@@ -71,7 +88,7 @@ public partial class MainWindow : Window {
             e.Cancel = true;
             return;
         }
-        _prewarmCts?.Cancel();
+        _analysisCts?.Cancel();
         SavePreferences();
         base.OnClosing(e);
     }
@@ -92,7 +109,6 @@ public partial class MainWindow : Window {
             SourceDirBox.Text = lastDir;
             RescanBtn.IsEnabled = true;
         }
-
         string lastPreset = prefs.GetLastPreset();
         if (PresetManager.Instance.HasPreset(lastPreset))
             PresetCombo.SelectedItem = lastPreset;
@@ -112,11 +128,9 @@ public partial class MainWindow : Window {
             Title = Loc("ui_source_dir"),
             Multiselect = false
         };
-
         if (Directory.Exists(SourceDirBox.Text)) {
             dialog.InitialDirectory = SourceDirBox.Text;
         }
-
         if (dialog.ShowDialog() == true) {
             SetSourceDirectory(dialog.FolderName);
         }
@@ -125,7 +139,6 @@ public partial class MainWindow : Window {
     private void SetSourceDirectory(string path) {
         SourceDirBox.Text = path;
         Log(string.Format(Loc("log_dir_selected"), path));
-
         string? detected = PresetManager.Instance.AutoDetectPreset(path);
         if (detected != null) {
             Log($" Auto-detected project type: {detected}");
@@ -139,7 +152,6 @@ public partial class MainWindow : Window {
         else {
             Log(" Project type could not be auto-detected. Keeping current preset.");
         }
-
         Rescan_Click(this, new RoutedEventArgs());
     }
 
@@ -182,7 +194,6 @@ public partial class MainWindow : Window {
                 MessageBox.Show(Loc("msg_preset_builtin_error"), Loc("ui_status_error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-
             PresetManager.Instance.AddOrUpdatePreset(presetName, ExtensionsBox.Text, IgnoredBox.Text, ExclusionsBox.Text);
             Log($"Preset '{presetName}' saved successfully.");
         }
@@ -194,12 +205,10 @@ public partial class MainWindow : Window {
         if (dialog.ShowDialog() == true) {
             string newName = dialog.PresetName;
             if (string.IsNullOrWhiteSpace(newName)) return;
-
             if (PresetManager.Instance.HasPreset(newName)) {
                 MessageBox.Show(Loc("msg_preset_exists"), Loc("ui_status_error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-
             PresetManager.Instance.AddOrUpdatePreset(newName, ExtensionsBox.Text, IgnoredBox.Text, ExclusionsBox.Text);
             Log($"New custom preset '{newName}' created successfully.");
             RefreshPresetsCombo(newName);
@@ -209,14 +218,12 @@ public partial class MainWindow : Window {
     private void DeletePreset_Click(object sender, RoutedEventArgs e) {
         if (PresetCombo.SelectedItem is string presetName) {
             if (PresetManager.Instance.IsPresetBuiltIn(presetName)) return;
-
             var confirmResult = MessageBox.Show(
                 string.Format(Loc("msg_preset_confirm_delete"), presetName),
                 Loc("ui_settings_close"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question
             );
-
             if (confirmResult == MessageBoxResult.Yes) {
                 PresetManager.Instance.DeletePreset(presetName);
                 Log($"Custom preset '{presetName}' deleted successfully.");
@@ -236,26 +243,247 @@ public partial class MainWindow : Window {
         UpdatePresetButtonsState(selectPresetName);
     }
 
+    private List<string> GetEffectiveIgnoredFolders() {
+        var ignored = IgnoredBox.Text
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .Where(p => p.Length > 0)
+            .ToList();
+        string globalIgnoredRaw = PreferenceManager.Instance.GetGlobalIgnoredFolders();
+        if (!string.IsNullOrWhiteSpace(globalIgnoredRaw)) {
+            var globalIgnored = globalIgnoredRaw
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0);
+            ignored = ignored.Union(globalIgnored, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        return ignored;
+    }
+
+    private void RebuildOverheadPlans(CompressionOptions compOpts) {
+        if (_allFoundFiles.Count == 0) {
+            _overheadPlan = null;
+            _rawOverheadPlan = null;
+            return;
+        }
+        var prefs = PreferenceManager.Instance;
+        TokenizerProfile profile = prefs.GetTokenizerProfile();
+        bool genStructure = prefs.GetGenerateStructure();
+        bool compactMode = prefs.GetCompactMode();
+        bool genMerged = prefs.GetGenerateMerged();
+
+        _overheadPlan = ReportTokenEstimator.BuildPlan(
+            SourceDirBox.Text,
+            _allFoundFiles,
+            _filesSelectedForMerge,
+            _lastIgnoredFolders,
+            compOpts,
+            genStructure,
+            compactMode,
+            genMerged,
+            profile);
+
+        _rawOverheadPlan = (compOpts.Enabled && genMerged)
+            ? ReportTokenEstimator.BuildPlan(
+                SourceDirBox.Text,
+                _allFoundFiles,
+                _filesSelectedForMerge,
+                _lastIgnoredFolders,
+                CompressionOptions.Disabled,
+                genStructure,
+                compactMode,
+                generateMerged: true,
+                profile)
+            : null;
+    }
+
+    private string GetProfileShortLabel(TokenizerProfile profile) {
+        string key = profile switch {
+            TokenizerProfile.GoogleGemini => "ui_tokenizer_short_gemini",
+            TokenizerProfile.AnthropicClaude => "ui_tokenizer_short_claude",
+            _ => "ui_tokenizer_short_openai"
+        };
+        string localized = Loc(key);
+        return localized.StartsWith("!") && localized.EndsWith("!")
+            ? TokenCounter.GetShortLabel(profile)
+            : localized;
+    }
+
+    private void UpdateTokenSummaryIndicator() {
+        TokenizerProfileBadge.Text = GetProfileShortLabel(PreferenceManager.Instance.GetTokenizerProfile());
+        if (_allFoundFiles.Count == 0 || _tokenAnalysis == null) {
+            TokenSummaryText.Text = Loc("ui_tokens_summary_empty");
+            TokenSummaryText.Foreground = EmptySummaryBrush;
+            return;
+        }
+
+        TokenizerProfile profile = _tokenAnalysis.Profile;
+        CompressionOptions compOpts = PreferenceManager.Instance.GetCompressionOptions();
+        (long rawContent, long procContent) = _tokenAnalysis.SumFor(_filesSelectedForMerge);
+
+        long displayProcessed = _lastExactMergedTokens
+            ?? (_overheadPlan != null ? _overheadPlan.EstimateMergedTokens(_filesSelectedForMerge, _tokenAnalysis) : procContent);
+        long displayRaw = _rawOverheadPlan != null
+            ? _rawOverheadPlan.EstimateMergedTokens(_filesSelectedForMerge.Count, rawContent)
+            : rawContent;
+
+        TokenSummaryText.Foreground = ActiveSummaryBrush;
+        if (compOpts.Enabled && displayRaw > displayProcessed) {
+            double saved = TokenCounter.CalculateSavingsPercent(displayRaw, displayProcessed);
+            TokenSummaryText.Text = string.Format(
+                Loc("ui_tokens_summary_selected_saved"),
+                _filesSelectedForMerge.Count,
+                _allFoundFiles.Count,
+                TokenCounter.FormatCount(displayProcessed, profile),
+                TokenCounter.FormatCount(displayRaw, profile),
+                saved.ToString("0.0", CultureInfo.InvariantCulture));
+        }
+        else {
+            TokenSummaryText.Text = string.Format(
+                Loc("ui_tokens_summary_selected"),
+                _filesSelectedForMerge.Count,
+                _allFoundFiles.Count,
+                TokenCounter.FormatCount(displayProcessed, profile));
+        }
+    }
+
+    private void LogReportTokenSummaryLines(CompressionOptions compOpts) {
+        if (_tokenAnalysis == null || _allFoundFiles.Count == 0) return;
+
+        TokenizerProfile profile = _tokenAnalysis.Profile;
+        string profileLabel = GetProfileShortLabel(profile);
+        (long rawSel, long procSel) = _tokenAnalysis.SumFor(_filesSelectedForMerge);
+        long estTotal = _overheadPlan != null
+            ? _overheadPlan.EstimateMergedTokens(_filesSelectedForMerge, _tokenAnalysis)
+            : procSel;
+        long estRaw = _rawOverheadPlan != null
+            ? _rawOverheadPlan.EstimateMergedTokens(_filesSelectedForMerge.Count, rawSel)
+            : rawSel;
+        long overhead = Math.Max(0, estTotal - procSel);
+
+        if (PreferenceManager.Instance.GetGenerateMerged()) {
+            if (compOpts.Enabled && estRaw > estTotal) {
+                double saved = TokenCounter.CalculateSavingsPercent(estRaw, estTotal);
+                Log(string.Format(
+                    Loc("log_tokens_estimated_report_saved"),
+                    profileLabel,
+                    TokenCounter.FormatCount(estTotal, profile),
+                    TokenCounter.FormatCount(estRaw, profile),
+                    saved.ToString("0.0", CultureInfo.InvariantCulture)));
+            }
+            else {
+                Log(string.Format(
+                    Loc("log_tokens_estimated_report"),
+                    profileLabel,
+                    TokenCounter.FormatCount(estTotal, profile)));
+            }
+            Log(string.Format(
+                Loc("log_tokens_report_breakdown"),
+                TokenCounter.FormatCount(procSel, profile),
+                TokenCounter.FormatCount(overhead, profile)));
+        }
+        else {
+            if (compOpts.Enabled && rawSel > procSel) {
+                double saved = TokenCounter.CalculateSavingsPercent(rawSel, procSel);
+                Log(string.Format(
+                    Loc("log_tokens_scan_summary_saved"),
+                    TokenCounter.FormatCount(procSel, profile),
+                    TokenCounter.FormatCount(rawSel, profile),
+                    saved.ToString("0.0", CultureInfo.InvariantCulture)));
+            }
+            else {
+                Log(string.Format(Loc("log_tokens_scan_summary"), TokenCounter.FormatCount(procSel, profile)));
+            }
+        }
+    }
+
+    private void LogScanTokenSummary(CompressionOptions compOpts) {
+        if (_tokenAnalysis == null || _allFoundFiles.Count == 0) return;
+
+        TokenizerProfile profile = _tokenAnalysis.Profile;
+        LogReportTokenSummaryLines(compOpts);
+
+        if (_filesSelectedForMerge.Count < _allFoundFiles.Count) {
+            Log(string.Format(Loc("log_tokens_scan_total"), TokenCounter.FormatCount(_tokenAnalysis.TotalProcessedTokens, profile)));
+        }
+
+        var topFiles = _tokenAnalysis.GetTopLargest(count: 5);
+        if (topFiles.Count > 0) {
+            Log(string.Format(Loc("log_tokens_top_files"), topFiles.Count));
+            for (int i = 0; i < topFiles.Count; i++) {
+                string rel = Path.GetRelativePath(SourceDirBox.Text, topFiles[i].FilePath).Replace('\\', '/');
+                string tag = _filesSelectedForMerge.Contains(topFiles[i].FilePath) ? "[F]" : "[E]";
+                string rawNote = compOpts.Enabled && topFiles[i].RawTokens > topFiles[i].ProcessedTokens
+                    ? $" (raw: {TokenCounter.FormatCount(topFiles[i].RawTokens, profile)})"
+                    : string.Empty;
+                Log($"  {i + 1}. {rel} {tag} — {TokenCounter.FormatCount(topFiles[i].ProcessedTokens, profile)} tokens{rawNote}");
+            }
+        }
+    }
+
+    private async Task RunTokenAnalysisAsync(CompressionOptions compOpts) {
+        _lastExactMergedTokens = null;
+        _analysisCts?.Cancel();
+        _analysisCts?.Dispose();
+        _analysisCts = new CancellationTokenSource();
+        StatusLabel.Text = Loc("ui_status_counting_tokens");
+        StatusProgressBar.IsIndeterminate = false;
+        StatusProgressBar.Value = 0;
+        var tokenProgress = new Progress<double>(p => StatusProgressBar.Value = p);
+        TokenizerProfile profile = PreferenceManager.Instance.GetTokenizerProfile();
+        _tokenAnalysis = await ProjectTokenAnalyzer.AnalyzeAsync(
+            _allFoundFiles,
+            compOpts,
+            tokenProgress,
+            _analysisCts.Token,
+            tokenizerProfile: profile);
+        RebuildOverheadPlans(compOpts);
+    }
+
+    private async Task RecalculateTokensPreservingSelectionAsync() {
+        SetUiBlocked(true);
+        _lastExactMergedTokens = null;
+        _tokenAnalysis = null;
+        _overheadPlan = null;
+        _rawOverheadPlan = null;
+        UpdateTokenSummaryIndicator();
+        try {
+            CompressionOptions compOpts = PreferenceManager.Instance.GetCompressionOptions();
+            await RunTokenAnalysisAsync(compOpts);
+            UpdateTokenSummaryIndicator();
+            LogScanTokenSummary(compOpts);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) {
+            Log(string.Format(Loc("log_scan_error"), ex.Message));
+        }
+        finally {
+            SetUiBlocked(false);
+            StatusProgressBar.IsIndeterminate = false;
+            StatusProgressBar.Value = 0;
+            StatusLabel.Text = Loc("ui_status_waiting");
+        }
+    }
+
     private async void Rescan_Click(object sender, RoutedEventArgs e) {
         if (string.IsNullOrWhiteSpace(SourceDirBox.Text)) {
             Log(Loc("log_error_no_dir"));
             return;
         }
-
         SetUiBlocked(true);
+        _lastExactMergedTokens = null;
+        _tokenAnalysis = null;
+        _overheadPlan = null;
+        _rawOverheadPlan = null;
+        UpdateTokenSummaryIndicator();
         StatusLabel.Text = Loc("ui_status_scanning");
         Log(Loc("log_scanning_start"));
         StatusProgressBar.IsIndeterminate = true;
 
         try {
             var exts = ExtensionsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
-            var ignored = IgnoredBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
-
-            string globalIgnoredRaw = PreferenceManager.Instance.GetGlobalIgnoredFolders();
-            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw)) {
-                var globalIgnored = globalIgnoredRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
-                ignored = ignored.Union(globalIgnored, StringComparer.OrdinalIgnoreCase).ToList();
-            }
+            var ignored = GetEffectiveIgnoredFolders();
+            _lastIgnoredFolders = ignored;
 
             var scanner = new FileScanner(exts, ignored);
             _allFoundFiles = await scanner.ScanAsync(SourceDirBox.Text);
@@ -267,59 +495,50 @@ public partial class MainWindow : Window {
 
             var matcher = new ExclusionMatcher(string.Join(",", allExclusions));
             _filesSelectedForMerge = new HashSet<string>(
-                _allFoundFiles.Where(file => !matcher.IsExcluded(file, SourceDirBox.Text))
+                _allFoundFiles.Where(file => !matcher.IsExcluded(file, SourceDirBox.Text)),
+                StringComparer.OrdinalIgnoreCase
             );
 
             Log(string.Format(Loc("log_scan_complete"), _allFoundFiles.Count));
             Log(string.Format(Loc("log_files_selected"), _filesSelectedForMerge.Count, _allFoundFiles.Count));
-
             UpdateButtonsState();
-            PrewarmFiles(_allFoundFiles);
+
+            if (_allFoundFiles.Count > 0) {
+                var compOpts = PreferenceManager.Instance.GetCompressionOptions();
+                await RunTokenAnalysisAsync(compOpts);
+                UpdateTokenSummaryIndicator();
+                LogScanTokenSummary(compOpts);
+            }
+            else {
+                UpdateTokenSummaryIndicator();
+            }
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) {
             Log(string.Format(Loc("log_scan_error"), ex.Message));
         }
         finally {
             SetUiBlocked(false);
             StatusProgressBar.IsIndeterminate = false;
+            StatusProgressBar.Value = 0;
             StatusLabel.Text = Loc("ui_status_waiting");
         }
     }
 
-    private void PrewarmFiles(List<string> files) {
-        _prewarmCts?.Cancel();
-        _prewarmCts = new CancellationTokenSource();
-        var ct = _prewarmCts.Token;
-        var filesList = files.ToList();
-
-        Task.Run(() => {
-            try {
-                Parallel.ForEach(filesList, new ParallelOptions {
-                    MaxDegreeOfParallelism = Environment.ProcessorCount,
-                    CancellationToken = ct
-                }, file => {
-                    if (ct.IsCancellationRequested) return;
-                    try {
-                        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 8192, FileOptions.SequentialScan);
-                        var buffer = new byte[Math.Min(fs.Length, 65536)];
-                        _ = fs.Read(buffer, 0, buffer.Length);
-                    }
-                    catch { }
-                });
-            }
-            catch (OperationCanceledException) { }
-            catch { }
-        }, ct);
-    }
-
     private void SelectFiles_Click(object sender, RoutedEventArgs e) {
         if (_allFoundFiles.Count == 0) return;
-
-        var dialog = new SelectionWindow(_allFoundFiles, _filesSelectedForMerge, SourceDirBox.Text);
+        var dialog = new SelectionWindow(_allFoundFiles, _filesSelectedForMerge, SourceDirBox.Text, _tokenAnalysis?.ByFile, _overheadPlan);
         dialog.Owner = this;
         if (dialog.ShowDialog() == true && dialog.Result != null) {
             _filesSelectedForMerge = dialog.Result;
+            _lastExactMergedTokens = null;
             Log(string.Format(Loc("log_files_selected"), _filesSelectedForMerge.Count, _allFoundFiles.Count));
+            if (_tokenAnalysis != null) {
+                CompressionOptions compOpts = PreferenceManager.Instance.GetCompressionOptions();
+                RebuildOverheadPlans(compOpts);
+                LogReportTokenSummaryLines(compOpts);
+            }
+            UpdateTokenSummaryIndicator();
         }
     }
 
@@ -328,26 +547,21 @@ public partial class MainWindow : Window {
             Log(Loc("log_no_files"));
             return;
         }
-
         SetUiBlocked(true);
         LogBox.Clear();
         Log(Loc("log_conversion_start"));
         StatusLabel.Text = Loc("ui_status_converting");
         StatusProgressBar.IsIndeterminate = false;
         StatusProgressBar.Value = 0;
-
         DateTime startTime = DateTime.Now;
 
         try {
-            var ignored = IgnoredBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToList();
-            string globalIgnoredRaw = PreferenceManager.Instance.GetGlobalIgnoredFolders();
-            if (!string.IsNullOrWhiteSpace(globalIgnoredRaw)) {
-                var globalIgnored = globalIgnoredRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim());
-                ignored = ignored.Union(globalIgnored, StringComparer.OrdinalIgnoreCase).ToList();
-            }
+            var ignored = GetEffectiveIgnoredFolders();
+            _lastIgnoredFolders = ignored;
 
             var prefs = PreferenceManager.Instance;
             CompressionOptions compOpts = prefs.GetCompressionOptions();
+            TokenizerProfile profile = prefs.GetTokenizerProfile();
 
             var orchestrator = new ConversionOrchestrator(
                 SourceDirBox.Text,
@@ -357,18 +571,58 @@ public partial class MainWindow : Window {
                 prefs.GetGenerateStructure(),
                 prefs.GetCompactMode(),
                 compOpts,
-                prefs.GetGenerateMerged()
+                prefs.GetGenerateMerged(),
+                outputDirectory: null,
+                tokenizerProfile: profile
             );
 
             var progress = new Progress<double>(p => StatusProgressBar.Value = p);
             var status = new Progress<string>(s => StatusLabel.Text = s);
+            ConversionSummary summary = await orchestrator.RunAsync(progress, status);
 
-            await orchestrator.RunAsync(progress, status);
+            _lastExactMergedTokens = summary.MergedReportTokens;
+            UpdateTokenSummaryIndicator();
 
             Log("====================");
             Log(Loc("log_conversion_success"));
             Log("====================");
             Log(string.Format(Loc("log_result_path"), Path.Combine(SourceDirBox.Text, ProjectConstants.OutputDirName)));
+
+            if (compOpts.Enabled && summary.SelectedRawTokens > summary.SelectedProcessedTokens) {
+                double saved = TokenCounter.CalculateSavingsPercent(summary.SelectedRawTokens, summary.SelectedProcessedTokens);
+                Log(string.Format(
+                    Loc("log_tokens_scan_summary_saved"),
+                    TokenCounter.FormatCount(summary.SelectedProcessedTokens, summary.TokenizerProfile),
+                    TokenCounter.FormatCount(summary.SelectedRawTokens, summary.TokenizerProfile),
+                    saved.ToString("0.0", CultureInfo.InvariantCulture)));
+            }
+            else {
+                Log(string.Format(
+                    Loc("log_tokens_scan_summary"),
+                    TokenCounter.FormatCount(summary.SelectedProcessedTokens, summary.TokenizerProfile)));
+            }
+
+            string profileLabel = GetProfileShortLabel(summary.TokenizerProfile);
+            if (summary.MergedReportTokens.HasValue) {
+                Log($"{string.Format(Loc("log_tokens_merged_report"), TokenCounter.FormatCount(summary.MergedReportTokens.Value, summary.TokenizerProfile))} ({profileLabel})");
+            }
+            else {
+                Log($"{string.Format(Loc("log_tokens_per_file_total"), TokenCounter.FormatCount(summary.PerFileTotalTokens, summary.TokenizerProfile))} ({profileLabel})");
+            }
+
+            if (summary.TopLargestFiles.Count > 0) {
+                Log(string.Format(Loc("log_tokens_top_files"), summary.TopLargestFiles.Count));
+                for (int i = 0; i < summary.TopLargestFiles.Count; i++) {
+                    FileTokenMetrics item = summary.TopLargestFiles[i];
+                    string rel = Path.GetRelativePath(SourceDirBox.Text, item.FilePath).Replace('\\', '/');
+                    string tag = _filesSelectedForMerge.Contains(item.FilePath) ? "[F]" : "[E]";
+                    string rawNote = compOpts.Enabled && item.RawTokens > item.ProcessedTokens
+                        ? $" (raw: {TokenCounter.FormatCount(item.RawTokens, summary.TokenizerProfile)})"
+                        : string.Empty;
+                    Log($"  {i + 1}. {rel} {tag} — {TokenCounter.FormatCount(item.ProcessedTokens, summary.TokenizerProfile)} tokens{rawNote}");
+                }
+            }
+
             StatusLabel.Text = Loc("ui_status_done");
 
             TimeSpan duration = DateTime.Now - startTime;
@@ -377,13 +631,15 @@ public partial class MainWindow : Window {
                 { "files_merged", _filesSelectedForMerge.Count },
                 { "duration_ms", (long)duration.TotalMilliseconds },
                 { "preset", PresetCombo.SelectedItem?.ToString() ?? "Unknown" },
-                { "compression", compOpts.ToTelemetryString() }
+                { "compression", compOpts.ToTelemetryString() },
+                { "tokenizer", TokenCounter.ToConfigKey(summary.TokenizerProfile) },
+                { "tokens_selected", summary.SelectedProcessedTokens },
+                { "tokens_merged_report", summary.MergedReportTokens ?? 0 }
             });
         }
         catch (Exception ex) {
             Log(string.Format(Loc("log_conversion_error"), ex.Message));
             StatusLabel.Text = Loc("ui_status_error");
-
             TelemetryService.Instance.TrackEvent("conversion_failed", new Dictionary<string, object> {
                 { "error_message", ex.Message }
             });
@@ -402,7 +658,6 @@ public partial class MainWindow : Window {
         ConvertBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
         SelectFilesBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
         ConversionSettingsBtn.IsEnabled = !isBlocked && _allFoundFiles.Count > 0;
-
         if (isBlocked) Mouse.OverrideCursor = Cursors.Wait;
         else Mouse.OverrideCursor = null;
     }
@@ -427,20 +682,68 @@ public partial class MainWindow : Window {
         if (e.ChangedButton == MouseButton.Left) DragMove();
     }
 
-    private void Settings_Click(object? sender, RoutedEventArgs? e) {
+    private async void Settings_Click(object? sender, RoutedEventArgs? e) {
         var settingsWin = new SettingsWindow();
         settingsWin.Owner = this;
         settingsWin.ShowDialog();
         if (!string.IsNullOrWhiteSpace(SourceDirBox.Text)) {
-            Rescan_Click(this, new RoutedEventArgs());
+            if (settingsWin.RequiresFullRescan) {
+                Rescan_Click(this, new RoutedEventArgs());
+            }
+            else if (settingsWin.RequiresTokenRecalc && _allFoundFiles.Count > 0) {
+                await RecalculateTokensPreservingSelectionAsync();
+            }
+            else {
+                UpdateTokenSummaryIndicator();
+            }
+        }
+        else {
+            UpdateTokenSummaryIndicator();
         }
     }
 
-    private void ConversionSettings_Click(object sender, RoutedEventArgs e) {
+    private async void ConversionSettings_Click(object sender, RoutedEventArgs e) {
+        var prefs = PreferenceManager.Instance;
+        CompressionOptions before = prefs.GetCompressionOptions();
+        bool prevStruct = prefs.GetGenerateStructure();
+        bool prevCompact = prefs.GetCompactMode();
+        bool prevMerged = prefs.GetGenerateMerged();
+
         var dialog = new ConversionSettingsWindow();
         dialog.Owner = this;
         if (dialog.ShowDialog() == true) {
             Log("⚙ Conversion Settings Updated.");
+            CompressionOptions after = prefs.GetCompressionOptions();
+            bool compChanged = before != after;
+            bool reportLayoutChanged =
+                prevStruct != prefs.GetGenerateStructure() ||
+                prevCompact != prefs.GetCompactMode() ||
+                prevMerged != prefs.GetGenerateMerged();
+
+            if (_allFoundFiles.Count > 0 && compChanged) {
+                SetUiBlocked(true);
+                try {
+                    await RunTokenAnalysisAsync(after);
+                    UpdateTokenSummaryIndicator();
+                    LogScanTokenSummary(after);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) {
+                    Log(string.Format(Loc("log_scan_error"), ex.Message));
+                }
+                finally {
+                    SetUiBlocked(false);
+                    StatusProgressBar.IsIndeterminate = false;
+                    StatusProgressBar.Value = 0;
+                    StatusLabel.Text = Loc("ui_status_waiting");
+                }
+            }
+            else if (_allFoundFiles.Count > 0 && reportLayoutChanged && _tokenAnalysis != null) {
+                _lastExactMergedTokens = null;
+                RebuildOverheadPlans(after);
+                UpdateTokenSummaryIndicator();
+                LogScanTokenSummary(after);
+            }
         }
     }
 

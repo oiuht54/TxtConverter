@@ -38,12 +38,26 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="ui_status_ready">Ready</s:String>
 <s:String x:Key="ui_status_waiting">Waiting for action</s:String>
 <s:String x:Key="ui_status_scanning">Scanning...</s:String>
+<s:String x:Key="ui_status_counting_tokens">Counting tokens...</s:String>
 <s:String x:Key="ui_status_converting">Converting...</s:String>
 <s:String x:Key="ui_status_done">Done</s:String>
 <s:String x:Key="ui_status_error">Error</s:String>
+<!-- Token Summary -->
+<s:String x:Key="ui_tokens_summary_empty">Tokens: —</s:String>
+<s:String x:Key="ui_tokens_summary_selected">Selected: {0}/{1} files • {2} tokens</s:String>
+<s:String x:Key="ui_tokens_summary_selected_saved">Selected: {0}/{1} files • {2} tokens (raw: {3}, -{4}%)</s:String>
+<s:String x:Key="ui_tokens_footer_format">{0} of {1} ({2} tokens)</s:String>
+<s:String x:Key="ui_tokens_footer_profile_format">{0} of {1} ({2} tokens — {3})</s:String>
+<s:String x:Key="ui_tokenizer_openai">OpenAI (o200k_base — exact)</s:String>
+<s:String x:Key="ui_tokenizer_gemini">Google Gemini (calibrated estimate)</s:String>
+<s:String x:Key="ui_tokenizer_claude">Anthropic Claude (calibrated estimate)</s:String>
+<s:String x:Key="ui_tokenizer_short_openai">OpenAI o200k</s:String>
+<s:String x:Key="ui_tokenizer_short_gemini">Google Gemini (est.)</s:String>
+<s:String x:Key="ui_tokenizer_short_claude">Anthropic Claude (est.)</s:String>
 <!-- Settings Window -->
 <s:String x:Key="ui_settings_general">General</s:String>
 <s:String x:Key="ui_settings_lang">Interface Language:</s:String>
+<s:String x:Key="ui_settings_tokenizer">Token Counter Profile:</s:String>
 <s:String x:Key="ui_settings_telemetry">Send anonymous usage statistics</s:String>
 <s:String x:Key="ui_settings_close">Close</s:String>
 <!-- About & Credits -->
@@ -67,6 +81,15 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="log_result_path">Result saved in: {0}</s:String>
 <s:String x:Key="log_conversion_error">CRITICAL CONVERSION ERROR: {0}</s:String>
 <s:String x:Key="log_update_found">New update available: {0}</s:String>
+<s:String x:Key="log_tokens_scan_summary">Tokens (selected): {0}</s:String>
+<s:String x:Key="log_tokens_scan_summary_saved">Tokens (selected): {0} (raw: {1}, saved {2}%)</s:String>
+<s:String x:Key="log_tokens_scan_total">Tokens (all scanned): {0}</s:String>
+<s:String x:Key="log_tokens_top_files">Top {0} largest files by tokens:</s:String>
+<s:String x:Key="log_tokens_merged_report">Merged report tokens: {0}</s:String>
+<s:String x:Key="log_tokens_per_file_total">Total tokens across per-file outputs: {0}</s:String>
+<s:String x:Key="log_tokens_estimated_report">Estimated report tokens ({0}): {1}</s:String>
+<s:String x:Key="log_tokens_estimated_report_saved">Estimated report tokens ({0}): {1} (raw: {2}, saved {3}%)</s:String>
+<s:String x:Key="log_tokens_report_breakdown">  Files content: {0} + report overhead/stubs: {1}</s:String>
 <!-- Report Messages -->
 <s:String x:Key="report_structure_header"># Structure of copied files</s:String>
 <s:String x:Key="report_merged_header">Unified file with full project code ({0})</s:String>
@@ -85,6 +108,7 @@ xmlns:s="clr-namespace:System;assembly=mscorlib">
 <s:String x:Key="task_processing">Processing: {0}</s:String>
 <s:String x:Key="task_generating_structure">Generating structure file...</s:String>
 <s:String x:Key="task_merging">Assembling unified file...</s:String>
+<s:String x:Key="task_counting_tokens">Counting tokens...</s:String>
 <s:String x:Key="task_done">Done!</s:String>
 <!-- Tooltips and Dialog Localization keys -->
 <s:String x:Key="ui_save_preset_tooltip">Save/Update Preset</s:String>

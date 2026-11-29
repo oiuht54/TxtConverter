@@ -1,84 +1,129 @@
-﻿using System.ComponentModel;
-using System.IO;
+using System.Collections.Generic;
+using System.ComponentModel;
+using TxtConverter.Core.Logic.Tokens;
 
 namespace TxtConverter.Core.Models;
 
-public class FileTreeNode : System.ComponentModel.INotifyPropertyChanged
-{
+public class FileTreeNode : INotifyPropertyChanged {
     public string Name { get; set; } = "";
     public string FullPath { get; set; } = "";
     public bool IsFile { get; set; }
-
-    // Родитель для всплывания событий
     public FileTreeNode? Parent { get; set; }
-
-    // Дети для отображения
     public List<FileTreeNode> Children { get; } = new();
 
     private bool? _isChecked = false;
     private bool _isExpanded = true;
+    private long _tokenCount;
 
-    // IsChecked: true (галочка), false (пусто), null (минус/частично)
-    public bool? IsChecked
-    {
+    public long TokenCount {
+        get => _tokenCount;
+        set {
+            if (_tokenCount != value) {
+                _tokenCount = value;
+                if (IsFile) {
+                    SelectedTokenCount = _isChecked == true ? _tokenCount : 0;
+                }
+                OnPropertyChanged(nameof(TokenCount));
+                OnPropertyChanged(nameof(SelectedTokenCount));
+                OnPropertyChanged(nameof(TokenDisplay));
+            }
+        }
+    }
+
+    public long SelectedTokenCount { get; private set; }
+
+    public string TokenDisplay {
+        get {
+            if (IsFile) {
+                return TokenCounter.FormatCompact(_tokenCount) + " tok";
+            }
+            if (_isChecked == true) {
+                return TokenCounter.FormatCompact(_tokenCount) + " tok";
+            }
+            return $"{TokenCounter.FormatCompact(SelectedTokenCount)} / {TokenCounter.FormatCompact(_tokenCount)} tok";
+        }
+    }
+
+    public bool? IsChecked {
         get => _isChecked;
-        set
-        {
-            if (_isChecked != value)
-            {
+        set {
+            if (_isChecked != value) {
                 _isChecked = value;
                 OnPropertyChanged(nameof(IsChecked));
-
-                // 1. Обновляем детей (вниз)
-                // Если мы ставим true/false, дети должны принять то же значение.
-                // Если null, то ничего не делаем (пользователь не может кликнуть в null, это делает логика)
-                if (_isChecked.HasValue)
-                {
+                if (IsFile) {
+                    SelectedTokenCount = _isChecked == true ? _tokenCount : 0;
+                    OnPropertyChanged(nameof(SelectedTokenCount));
+                    OnPropertyChanged(nameof(TokenDisplay));
+                }
+                else if (_isChecked.HasValue) {
                     UpdateChildren(_isChecked.Value);
                 }
-
-                // 2. Обновляем родителя (вверх)
                 Parent?.RecalculateState();
             }
         }
     }
 
-    public bool IsExpanded
-    {
+    public bool IsExpanded {
         get => _isExpanded;
-        set { _isExpanded = value; OnPropertyChanged(nameof(IsExpanded)); }
-    }
-
-    private void UpdateChildren(bool state)
-    {
-        foreach (var child in Children)
-        {
-            // Устанавливаем поле напрямую, чтобы не триггерить рекурсию вверх сразу же
-            // но нам нужно триггерить обновление детей ребенка
-            if (child.IsChecked != state)
-            {
-                child._isChecked = state;
-                child.OnPropertyChanged(nameof(IsChecked));
-                child.UpdateChildren(state);
-            }
+        set {
+            _isExpanded = value;
+            OnPropertyChanged(nameof(IsExpanded));
         }
     }
 
-    public void RecalculateState()
-    {
+    private void UpdateChildren(bool state) {
+        long sum = 0;
+        foreach (var child in Children) {
+            bool childStateChanged = child._isChecked != state;
+            if (childStateChanged) {
+                child._isChecked = state;
+                child.OnPropertyChanged(nameof(IsChecked));
+            }
+
+            if (child.IsFile) {
+                long newSelected = state ? child._tokenCount : 0;
+                if (child.SelectedTokenCount != newSelected || childStateChanged) {
+                    child.SelectedTokenCount = newSelected;
+                    child.OnPropertyChanged(nameof(SelectedTokenCount));
+                    child.OnPropertyChanged(nameof(TokenDisplay));
+                }
+            }
+            else {
+                child.UpdateChildren(state);
+                if (childStateChanged) {
+                    child.OnPropertyChanged(nameof(TokenDisplay));
+                }
+            }
+
+            sum += child.SelectedTokenCount;
+        }
+
+        if (SelectedTokenCount != sum) {
+            SelectedTokenCount = sum;
+            OnPropertyChanged(nameof(SelectedTokenCount));
+        }
+        OnPropertyChanged(nameof(TokenDisplay));
+    }
+
+    public void RecalculateState() {
         bool allChecked = true;
         bool allUnchecked = true;
+        long totalTokens = 0;
+        long selectedTokens = 0;
 
-        foreach (var child in Children)
-        {
-            if (child.IsChecked == true) allUnchecked = false;
-            else if (child.IsChecked == false) allChecked = false;
-            else
-            {
-                // Если ребенок null, то и мы null
+        foreach (var child in Children) {
+            totalTokens += child._tokenCount;
+            selectedTokens += child.SelectedTokenCount;
+
+            if (child.IsChecked == true) {
+                allUnchecked = false;
+            }
+            else if (child.IsChecked == false) {
+                allChecked = false;
+            }
+            else {
                 allChecked = false;
                 allUnchecked = false;
-                break;
             }
         }
 
@@ -87,10 +132,24 @@ public class FileTreeNode : System.ComponentModel.INotifyPropertyChanged
         else if (allUnchecked) newState = false;
         else newState = null;
 
-        if (_isChecked != newState)
-        {
-            _isChecked = newState;
-            OnPropertyChanged(nameof(IsChecked));
+        bool stateChanged = _isChecked != newState;
+        bool totalChanged = _tokenCount != totalTokens;
+        bool selectedChanged = SelectedTokenCount != selectedTokens;
+
+        if (stateChanged || totalChanged || selectedChanged) {
+            if (totalChanged) {
+                _tokenCount = totalTokens;
+                OnPropertyChanged(nameof(TokenCount));
+            }
+            if (selectedChanged) {
+                SelectedTokenCount = selectedTokens;
+                OnPropertyChanged(nameof(SelectedTokenCount));
+            }
+            if (stateChanged) {
+                _isChecked = newState;
+                OnPropertyChanged(nameof(IsChecked));
+            }
+            OnPropertyChanged(nameof(TokenDisplay));
             Parent?.RecalculateState();
         }
     }

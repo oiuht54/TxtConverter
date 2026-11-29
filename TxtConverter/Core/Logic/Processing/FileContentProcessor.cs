@@ -19,12 +19,21 @@ public class FileContentProcessor {
     /// Reads the file at the given path and applies the configured compression options.
     /// </summary>
     public string ReadAndProcess(string sourceFilePath) {
+        return ReadAndProcessWithRaw(sourceFilePath).Processed;
+    }
+
+    /// <summary>
+    /// Reads the file at the given path, normalizes line endings, and returns both raw normalized and compressed text.
+    /// </summary>
+    public (string RawNormalized, string Processed) ReadAndProcessWithRaw(string sourceFilePath) {
         if (!File.Exists(sourceFilePath)) {
             throw new FileNotFoundException($"File not found: {sourceFilePath}");
         }
-
         string content = File.ReadAllText(sourceFilePath, Encoding.UTF8);
-        return ProcessContent(content, sourceFilePath);
+        string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+        var strategy = CompressionFactory.GetStrategy(_options, sourceFilePath);
+        string processed = strategy.Process(normalized, sourceFilePath);
+        return (normalized, processed);
     }
 
     /// <summary>
